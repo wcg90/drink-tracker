@@ -16,6 +16,9 @@ interface DailyRecordDao {
     @Query("SELECT * FROM daily_records WHERE date BETWEEN :startDate AND :endDate ORDER BY date ASC")
     fun observeByDateRange(startDate: String, endDate: String): Flow<List<DailyRecordEntity>>
 
+    @Query("SELECT * FROM daily_records WHERE date BETWEEN :startDate AND :endDate ORDER BY date ASC")
+    suspend fun getByDateRange(startDate: String, endDate: String): List<DailyRecordEntity>
+
     @Query("SELECT * FROM daily_records ORDER BY date DESC")
     fun observeAll(): Flow<List<DailyRecordEntity>>
 

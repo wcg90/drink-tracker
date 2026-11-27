@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.drinktracker.app.data.local.DailyRecordDao
 import com.drinktracker.app.data.local.DailyRecordEntity
 import com.drinktracker.app.data.local.DrinkTrackerDatabase
+import com.drinktracker.app.domain.WeekCalculator
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
@@ -70,6 +71,42 @@ class DailyRecordRepository(
             val now = System.currentTimeMillis()
             (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
                 .copy(actualDrinks = next, updatedAt = now)
+        }
+    }
+
+    suspend fun autoPopulateWeekPlanIfEligible(weekStart: LocalDate, today: LocalDate): Boolean {
+        if (!weekStart.minusDays(1).isBefore(today)) {
+            return false
+        }
+
+        val weekEnd = WeekCalculator.weekEndFor(weekStart)
+        val priorWeekStart = weekStart.minusDays(7)
+        val priorWeekEnd = weekStart.minusDays(1)
+
+        return database.withTransaction {
+            val targetRecords = dao.getByDateRange(weekStart.toString(), weekEnd.toString())
+            val priorRecords = dao.getByDateRange(priorWeekStart.toString(), priorWeekEnd.toString())
+            val planToPersist = WeekCalculator.computeAutoPopulatedPlan(
+                weekStart = weekStart,
+                today = today,
+                targetWeekRecords = targetRecords,
+                priorWeekRecords = priorRecords,
+            )
+            if (planToPersist.isEmpty()) {
+                return@withTransaction false
+            }
+
+            val targetByIso = targetRecords.associateBy { it.date }
+            val now = System.currentTimeMillis()
+            for ((date, plannedDrinks) in planToPersist) {
+                val isoDate = date.toString()
+                val existing = targetByIso[isoDate]
+                dao.upsert(
+                    (existing ?: DailyRecordEntity(date = isoDate, updatedAt = now))
+                        .copy(plannedDrinks = plannedDrinks, updatedAt = now),
+                )
+            }
+            true
         }
     }
 

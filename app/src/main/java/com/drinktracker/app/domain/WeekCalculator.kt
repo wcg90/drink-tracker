@@ -110,4 +110,47 @@ object WeekCalculator {
             "$startText – $endText"
         }
     }
+
+    fun computeAutoPopulatedPlan(
+        weekStart: LocalDate,
+        today: LocalDate,
+        targetWeekRecords: List<DailyRecordEntity>,
+        priorWeekRecords: List<DailyRecordEntity>,
+    ): Map<LocalDate, Int> {
+        val previousWeekEnd = weekStart.minusDays(1)
+        if (!previousWeekEnd.isBefore(today)) {
+            return emptyMap()
+        }
+
+        val targetByDate = targetWeekRecords.mapNotNull { entity ->
+            runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { parsed ->
+                parsed to entity
+            }
+        }.toMap()
+
+        val weekEnd = weekEndFor(weekStart)
+        val hasAnyPlannedDay = (0L..6L).any { offset ->
+            val dayDate = weekStart.plusDays(offset)
+            !dayDate.isAfter(weekEnd) && targetByDate[dayDate]?.plannedDrinks != null
+        }
+        if (hasAnyPlannedDay) {
+            return emptyMap()
+        }
+
+        val priorByDate = priorWeekRecords.mapNotNull { entity ->
+            runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { parsed ->
+                parsed to entity
+            }
+        }.toMap()
+
+        val result = linkedMapOf<LocalDate, Int>()
+        for (offset in 0L..6L) {
+            val targetDate = weekStart.plusDays(offset)
+            val priorActual = priorByDate[targetDate.minusDays(7)]?.actualDrinks
+            if (priorActual != null) {
+                result[targetDate] = priorActual.coerceAtLeast(0)
+            }
+        }
+        return result
+    }
 }

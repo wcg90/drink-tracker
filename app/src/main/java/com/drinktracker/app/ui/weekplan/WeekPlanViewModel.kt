@@ -11,7 +11,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -40,20 +43,27 @@ class WeekPlanViewModel(
         val targetWeekStart = currentWeekStart.plusWeeks(offset.toLong())
         Triple(offset, today, targetWeekStart)
     }.flatMapLatest { (offset, today, weekStart) ->
-        val weekEnd = WeekCalculator.weekEndFor(weekStart)
-        dailyRecordRepository.observeByDateRange(weekStart, weekEnd)
-            .combine(MutableStateFlow(Triple(offset, today, weekStart))) { records, (off, todayDate, start) ->
-                val recordsByDate = records.mapNotNull { entity ->
-                    runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { parsed ->
-                        parsed to entity
-                    }
-                }.toMap()
-                WeekPlanUiState(
-                    weekOffset = off,
-                    today = todayDate,
-                    weekSummary = WeekCalculator.summarizeWeek(start, recordsByDate),
-                )
-            }
+        flow {
+            dailyRecordRepository.autoPopulateWeekPlanIfEligible(
+                weekStart = weekStart,
+                today = today,
+            )
+            val weekEnd = WeekCalculator.weekEndFor(weekStart)
+            emitAll(
+                dailyRecordRepository.observeByDateRange(weekStart, weekEnd).map { records ->
+                    val recordsByDate = records.mapNotNull { entity ->
+                        runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { parsed ->
+                            parsed to entity
+                        }
+                    }.toMap()
+                    WeekPlanUiState(
+                        weekOffset = offset,
+                        today = today,
+                        weekSummary = WeekCalculator.summarizeWeek(weekStart, recordsByDate),
+                    )
+                },
+            )
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
