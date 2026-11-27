@@ -1,0 +1,91 @@
+package com.drinktracker.app.data.repository
+
+import androidx.room.withTransaction
+import com.drinktracker.app.data.local.DailyRecordDao
+import com.drinktracker.app.data.local.DailyRecordEntity
+import com.drinktracker.app.data.local.DrinkTrackerDatabase
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+
+class DailyRecordRepository(
+    private val database: DrinkTrackerDatabase,
+    private val dao: DailyRecordDao = database.dailyRecordDao(),
+) {
+    fun observeByDate(date: LocalDate): Flow<DailyRecordEntity?> {
+        return dao.observeByDate(date.toString())
+    }
+
+    suspend fun getByDate(date: LocalDate): DailyRecordEntity? {
+        return dao.getByDate(date.toString())
+    }
+
+    fun observeByDateRange(startDate: LocalDate, endDate: LocalDate): Flow<List<DailyRecordEntity>> {
+        return dao.observeByDateRange(startDate.toString(), endDate.toString())
+    }
+
+    fun observeAll(): Flow<List<DailyRecordEntity>> {
+        return dao.observeAll()
+    }
+
+    suspend fun setPlannedDrinks(date: LocalDate, plannedDrinks: Int?) {
+        val sanitized = plannedDrinks?.coerceAtLeast(0)
+        updateRecordField(date) { existing ->
+            val now = System.currentTimeMillis()
+            (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
+                .copy(plannedDrinks = sanitized, updatedAt = now)
+        }
+    }
+
+    suspend fun setActualDrinks(date: LocalDate, actualDrinks: Int?) {
+        val sanitized = actualDrinks?.coerceAtLeast(0)
+        updateRecordField(date) { existing ->
+            val now = System.currentTimeMillis()
+            (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
+                .copy(actualDrinks = sanitized, updatedAt = now)
+        }
+    }
+
+    suspend fun adjustPlannedDrinks(date: LocalDate, delta: Int) {
+        updateRecordField(date) { existing ->
+            val current = existing?.plannedDrinks
+            val next = when {
+                current == null && delta > 0 -> delta
+                current == null && delta <= 0 -> 0
+                else -> ((current ?: 0) + delta).coerceAtLeast(0)
+            }
+            val now = System.currentTimeMillis()
+            (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
+                .copy(plannedDrinks = next, updatedAt = now)
+        }
+    }
+
+    suspend fun adjustActualDrinks(date: LocalDate, delta: Int) {
+        updateRecordField(date) { existing ->
+            val current = existing?.actualDrinks
+            val next = when {
+                current == null && delta > 0 -> delta
+                current == null && delta <= 0 -> 0
+                else -> ((current ?: 0) + delta).coerceAtLeast(0)
+            }
+            val now = System.currentTimeMillis()
+            (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
+                .copy(actualDrinks = next, updatedAt = now)
+        }
+    }
+
+    private suspend fun updateRecordField(
+        date: LocalDate,
+        transform: (DailyRecordEntity?) -> DailyRecordEntity,
+    ) {
+        val isoDate = date.toString()
+        database.withTransaction {
+            val existing = dao.getByDate(isoDate)
+            val updated = transform(existing)
+            if (updated.plannedDrinks == null && updated.actualDrinks == null) {
+                dao.deleteByDate(isoDate)
+            } else {
+                dao.upsert(updated)
+            }
+        }
+    }
+}
