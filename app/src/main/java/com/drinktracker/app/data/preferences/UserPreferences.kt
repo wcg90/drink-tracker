@@ -5,4 +5,5 @@ data class UserPreferences(
     val reminderEnabled: Boolean = true,
     val reminderHour: Int = 20,
     val reminderMinute: Int = 0,
+    val healthConnectSyncEnabled: Boolean = false,
 )

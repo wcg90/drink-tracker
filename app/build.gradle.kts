@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "com.drinktracker.app"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.drinktracker.app"
@@ -75,5 +75,6 @@ dependencies {
     implementation(libs.androidx.glance.material3)
 
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

@@ -22,8 +22,17 @@ interface DailyRecordDao {
     @Query("SELECT * FROM daily_records ORDER BY date DESC")
     fun observeAll(): Flow<List<DailyRecordEntity>>
 
+    @Query("SELECT * FROM daily_records WHERE actualDrinks IS NOT NULL ORDER BY date ASC")
+    suspend fun getAllWithActualDrinks(): List<DailyRecordEntity>
+
+    @Query("SELECT * FROM daily_records ORDER BY date ASC")
+    suspend fun getAll(): List<DailyRecordEntity>
+
     @Upsert
     suspend fun upsert(record: DailyRecordEntity)
+
+    @Upsert
+    suspend fun upsertAll(records: List<DailyRecordEntity>)
 
     @Query("DELETE FROM daily_records WHERE date = :date")
     suspend fun deleteByDate(date: String)

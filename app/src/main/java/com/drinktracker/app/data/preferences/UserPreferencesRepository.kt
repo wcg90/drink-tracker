@@ -23,6 +23,7 @@ class UserPreferencesRepository(private val context: Context) {
         val REMINDER_ENABLED = booleanPreferencesKey("reminder_enabled")
         val REMINDER_HOUR = intPreferencesKey("reminder_hour")
         val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
+        val HEALTH_CONNECT_SYNC_ENABLED = booleanPreferencesKey("health_connect_sync_enabled")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data
@@ -44,6 +45,7 @@ class UserPreferencesRepository(private val context: Context) {
                 reminderEnabled = prefs[Keys.REMINDER_ENABLED] ?: true,
                 reminderHour = (prefs[Keys.REMINDER_HOUR] ?: 20).coerceIn(0, 23),
                 reminderMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
+                healthConnectSyncEnabled = prefs[Keys.HEALTH_CONNECT_SYNC_ENABLED] ?: false,
             )
         }
 
@@ -63,6 +65,26 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.REMINDER_HOUR] = hour.coerceIn(0, 23)
             prefs[Keys.REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setHealthConnectSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.HEALTH_CONNECT_SYNC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun restoreBackupPreferences(
+        weekStartDay: WeekStartDay,
+        reminderEnabled: Boolean,
+        reminderHour: Int,
+        reminderMinute: Int,
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.WEEK_START_DAY] = weekStartDay.name
+            prefs[Keys.REMINDER_ENABLED] = reminderEnabled
+            prefs[Keys.REMINDER_HOUR] = reminderHour.coerceIn(0, 23)
+            prefs[Keys.REMINDER_MINUTE] = reminderMinute.coerceIn(0, 59)
         }
     }
 }

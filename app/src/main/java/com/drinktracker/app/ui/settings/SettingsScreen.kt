@@ -8,20 +8,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +48,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.drinktracker.app.data.healthconnect.HealthConnectStatus
+import com.drinktracker.app.data.healthconnect.HealthConnectSyncManager
 import com.drinktracker.app.data.preferences.WeekStartDay
 import com.drinktracker.app.notifications.NotificationHelper
 import java.time.LocalTime
@@ -56,6 +65,9 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val hcStatus by viewModel.healthConnectStatus.collectAsStateWithLifecycle()
+    val bulkSyncState by viewModel.bulkSyncState.collectAsStateWithLifecycle()
+    val backupState by viewModel.backupState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -68,6 +80,7 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasPermission = NotificationHelper.hasNotificationPermission(context)
+                viewModel.refreshHealthConnectStatus()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -81,6 +94,27 @@ fun SettingsScreen(
         if (granted) {
             viewModel.setReminderEnabled(true)
         }
+    }
+
+    val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshHealthConnectStatus()
+        if (granted) {
+            viewModel.setHealthConnectSyncEnabled(true)
+        }
+    }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        uri?.let(viewModel::exportBackup)
+    }
+
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let(viewModel::prepareImport)
     }
 
     Column(
@@ -244,6 +278,44 @@ fun SettingsScreen(
                 }
             }
         }
+
+        HealthConnectCard(
+            status = hcStatus,
+            syncEnabled = prefs.healthConnectSyncEnabled,
+            bulkSyncState = bulkSyncState,
+            onToggleSync = { checked ->
+                if (checked && hcStatus == HealthConnectStatus.NOT_CONNECTED) {
+                    healthConnectPermissionLauncher.launch(
+                        HealthConnectSyncManager.WRITE_ALCOHOL_CONSUMPTION_PERMISSION,
+                    )
+                } else {
+                    viewModel.setHealthConnectSyncEnabled(checked)
+                }
+            },
+            onGrantPermission = {
+                healthConnectPermissionLauncher.launch(
+                    HealthConnectSyncManager.WRITE_ALCOHOL_CONSUMPTION_PERMISSION,
+                )
+            },
+            onSyncAllPastData = { viewModel.syncAllPastData() },
+            onManagePermissions = {
+                runCatching {
+                    context.startActivity(viewModel.createManageHealthConnectIntent())
+                }
+            },
+        )
+
+        BackupRestoreCard(
+            backupState = backupState,
+            onExportClick = {
+                createBackupLauncher.launch(viewModel.defaultBackupFilename())
+            },
+            onImportClick = {
+                openBackupLauncher.launch(
+                    arrayOf("application/json", "text/plain", "application/octet-stream"),
+                )
+            },
+        )
     }
 
     if (showTimePicker) {
@@ -273,5 +345,254 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+
+    backupState.pendingRestore?.let { payload ->
+        val recordCount = payload.dailyRecords.size
+        val recordWord = if (recordCount == 1) "daily record" else "daily records"
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissRestoreDialog() },
+            title = { Text("Restore Backup?") },
+            text = {
+                Text(
+                    "Found $recordCount $recordWord in this backup. Matching dates will be updated and your week start and reminder preferences will be restored.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.confirmRestore() }) {
+                    Text("Restore")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissRestoreDialog() }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun HealthConnectCard(
+    status: HealthConnectStatus,
+    syncEnabled: Boolean,
+    bulkSyncState: BulkSyncUiState,
+    onToggleSync: (Boolean) -> Unit,
+    onGrantPermission: () -> Unit,
+    onSyncAllPastData: () -> Unit,
+    onManagePermissions: () -> Unit,
+) {
+    val (statusLabel, badgeContainer, badgeContent) = when (status) {
+        HealthConnectStatus.CONNECTED -> Triple(
+            "Connected",
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        HealthConnectStatus.NOT_CONNECTED -> Triple(
+            "Not Connected",
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        HealthConnectStatus.UNAVAILABLE -> Triple(
+            "Unavailable",
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Health Connect",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = badgeContainer,
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = badgeContent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Sync Drinks to Health Connect",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = "Writes logged drinks as local alcohol consumption records.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = syncEnabled && status == HealthConnectStatus.CONNECTED,
+                    enabled = status != HealthConnectStatus.UNAVAILABLE,
+                    onCheckedChange = onToggleSync,
+                )
+            }
+
+            when (status) {
+                HealthConnectStatus.NOT_CONNECTED -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onGrantPermission,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Grant Permission")
+                        }
+                        TextButton(onClick = onManagePermissions) {
+                            Text("Open Health Connect")
+                        }
+                    }
+                }
+                HealthConnectStatus.CONNECTED -> {
+                    FilledTonalButton(
+                        onClick = onSyncAllPastData,
+                        enabled = syncEnabled && !bulkSyncState.isSyncing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (bulkSyncState.isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Syncing...")
+                        } else {
+                            Text("Sync All Past Data")
+                        }
+                    }
+
+                    bulkSyncState.statusMessage?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onManagePermissions,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Manage Permissions")
+                    }
+                }
+                HealthConnectStatus.UNAVAILABLE -> {
+                    Text(
+                        text = "Requires Android 17 (API 37) with Health Connect.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupRestoreCard(
+    backupState: BackupUiState,
+    onExportClick: () -> Unit,
+    onImportClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Backup & Restore",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = "Export or restore your local drink records and preferences as a JSON file.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onExportClick,
+                    enabled = !backupState.isBusy,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Export Backup")
+                }
+                OutlinedButton(
+                    onClick = onImportClick,
+                    enabled = !backupState.isBusy,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Import Backup")
+                }
+            }
+
+            if (backupState.isBusy) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Working...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            backupState.statusMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (backupState.isError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
     }
 }

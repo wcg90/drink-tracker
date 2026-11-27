@@ -11,7 +11,12 @@ import java.time.LocalDate
 class DailyRecordRepository(
     private val database: DrinkTrackerDatabase,
     private val dao: DailyRecordDao = database.dailyRecordDao(),
-    private val onTodayActualChanged: suspend () -> Unit = {},
+    private val onActualDrinksChanged: suspend (
+        date: LocalDate,
+        previousActual: Int?,
+        newActual: Int?,
+        updatedAt: Long,
+    ) -> Unit = { _, _, _, _ -> },
 ) {
     fun observeByDate(date: LocalDate): Flow<DailyRecordEntity?> {
         return dao.observeByDate(date.toString())
@@ -29,6 +34,20 @@ class DailyRecordRepository(
         return dao.observeAll()
     }
 
+    suspend fun getAllWithActualDrinks(): List<DailyRecordEntity> {
+        return dao.getAllWithActualDrinks()
+    }
+
+    suspend fun getAll(): List<DailyRecordEntity> {
+        return dao.getAll()
+    }
+
+    suspend fun upsertAllInTransaction(records: List<DailyRecordEntity>) {
+        database.withTransaction {
+            dao.upsertAll(records)
+        }
+    }
+
     suspend fun setPlannedDrinks(date: LocalDate, plannedDrinks: Int?) {
         val sanitized = plannedDrinks?.coerceAtLeast(0)
         updateRecordField(date) { existing ->
@@ -40,13 +59,18 @@ class DailyRecordRepository(
 
     suspend fun setActualDrinks(date: LocalDate, actualDrinks: Int?) {
         val sanitized = actualDrinks?.coerceAtLeast(0)
-        updateRecordField(date) { existing ->
+        val (previous, updated) = updateRecordField(date) { existing ->
             val now = System.currentTimeMillis()
             (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
                 .copy(actualDrinks = sanitized, updatedAt = now)
         }
-        if (date == LocalDate.now()) {
-            runCatching { onTodayActualChanged() }
+        runCatching {
+            onActualDrinksChanged(
+                date,
+                previous?.actualDrinks,
+                updated.actualDrinks,
+                updated.updatedAt,
+            )
         }
     }
 
@@ -65,7 +89,7 @@ class DailyRecordRepository(
     }
 
     suspend fun adjustActualDrinks(date: LocalDate, delta: Int) {
-        updateRecordField(date) { existing ->
+        val (previous, updated) = updateRecordField(date) { existing ->
             val current = existing?.actualDrinks
             val next = when {
                 current == null && delta > 0 -> delta
@@ -76,8 +100,13 @@ class DailyRecordRepository(
             (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
                 .copy(actualDrinks = next, updatedAt = now)
         }
-        if (date == LocalDate.now()) {
-            runCatching { onTodayActualChanged() }
+        runCatching {
+            onActualDrinksChanged(
+                date,
+                previous?.actualDrinks,
+                updated.actualDrinks,
+                updated.updatedAt,
+            )
         }
     }
 
@@ -120,9 +149,9 @@ class DailyRecordRepository(
     private suspend fun updateRecordField(
         date: LocalDate,
         transform: (DailyRecordEntity?) -> DailyRecordEntity,
-    ) {
+    ): Pair<DailyRecordEntity?, DailyRecordEntity> {
         val isoDate = date.toString()
-        database.withTransaction {
+        return database.withTransaction {
             val existing = dao.getByDate(isoDate)
             val updated = transform(existing)
             if (updated.plannedDrinks == null && updated.actualDrinks == null) {
@@ -130,6 +159,7 @@ class DailyRecordRepository(
             } else {
                 dao.upsert(updated)
             }
+            existing to updated
         }
     }
 }
