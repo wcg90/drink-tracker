@@ -11,6 +11,7 @@ import com.drinktracker.app.ui.history.HistoryViewModel
 import com.drinktracker.app.ui.settings.SettingsViewModel
 import com.drinktracker.app.ui.today.TodayViewModel
 import com.drinktracker.app.ui.weekplan.WeekPlanViewModel
+import com.drinktracker.app.widget.DrinkCountWidgetUpdater
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -20,7 +21,10 @@ class AppContainer(context: Context) {
     }
 
     val dailyRecordRepository: DailyRecordRepository by lazy {
-        DailyRecordRepository(database)
+        DailyRecordRepository(
+            database = database,
+            onTodayActualChanged = { DrinkCountWidgetUpdater.refreshAll(appContext) },
+        )
     }
 
     val userPreferencesRepository: UserPreferencesRepository by lazy {

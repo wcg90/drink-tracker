@@ -11,6 +11,7 @@ import java.time.LocalDate
 class DailyRecordRepository(
     private val database: DrinkTrackerDatabase,
     private val dao: DailyRecordDao = database.dailyRecordDao(),
+    private val onTodayActualChanged: suspend () -> Unit = {},
 ) {
     fun observeByDate(date: LocalDate): Flow<DailyRecordEntity?> {
         return dao.observeByDate(date.toString())
@@ -44,6 +45,9 @@ class DailyRecordRepository(
             (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
                 .copy(actualDrinks = sanitized, updatedAt = now)
         }
+        if (date == LocalDate.now()) {
+            runCatching { onTodayActualChanged() }
+        }
     }
 
     suspend fun adjustPlannedDrinks(date: LocalDate, delta: Int) {
@@ -71,6 +75,9 @@ class DailyRecordRepository(
             val now = System.currentTimeMillis()
             (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
                 .copy(actualDrinks = next, updatedAt = now)
+        }
+        if (date == LocalDate.now()) {
+            runCatching { onTodayActualChanged() }
         }
     }
 
