@@ -12,12 +12,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 data class WeekPlanUiState(
     val weekOffset: Int = 0,
@@ -28,7 +30,7 @@ data class WeekPlanUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class WeekPlanViewModel(
     private val dailyRecordRepository: DailyRecordRepository,
-    userPreferencesRepository: UserPreferencesRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
     private val weekOffset = MutableStateFlow(0)
@@ -83,6 +85,14 @@ class WeekPlanViewModel(
 
     fun goToCurrentWeek() {
         weekOffset.value = 0
+    }
+
+    fun jumpToWeek(targetWeekStart: LocalDate) {
+        viewModelScope.launch {
+            val weekStartDay = userPreferencesRepository.preferencesFlow.first().weekStartDay
+            val currentWeekStart = WeekCalculator.weekStartFor(currentDate.value, weekStartDay)
+            weekOffset.value = ChronoUnit.WEEKS.between(currentWeekStart, targetWeekStart).toInt()
+        }
     }
 
     fun adjustPlannedDrinks(date: LocalDate, delta: Int) {

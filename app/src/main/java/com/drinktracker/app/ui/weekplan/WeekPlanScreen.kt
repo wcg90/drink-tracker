@@ -1,5 +1,11 @@
 package com.drinktracker.app.ui.weekplan
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +57,7 @@ private val dayNameFormatter = DateTimeFormatter.ofPattern("EEE", Locale.getDefa
 private val monthDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 private val dialogDateFormatter = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WeekPlanScreen(
     viewModel: WeekPlanViewModel,
@@ -70,14 +78,11 @@ fun WeekPlanScreen(
     }
 
     val summary = state.weekSummary
+    val motion = MaterialTheme.motionScheme
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
         if (summary != null) {
-            item(key = "switcher") {
+            Column(modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
                 WeekSwitcherHeader(
                     weekOffset = state.weekOffset,
                     summary = summary,
@@ -87,20 +92,42 @@ fun WeekPlanScreen(
                 )
             }
 
-            item(key = "totals") {
-                RunningTotalsCard(summary = summary)
-            }
+            AnimatedContent(
+                targetState = state.weekOffset to summary,
+                contentKey = { it.first },
+                transitionSpec = {
+                    val direction = if (targetState.first >= initialState.first) 1 else -1
+                    (slideInHorizontally(motion.defaultSpatialSpec()) { it * direction / 3 } +
+                        fadeIn(motion.defaultEffectsSpec()))
+                        .togetherWith(
+                            slideOutHorizontally(motion.defaultSpatialSpec()) { -it * direction / 3 } +
+                                fadeOut(motion.fastEffectsSpec()),
+                        )
+                },
+                label = "WeekSwitcherContent",
+                modifier = Modifier.fillMaxSize(),
+            ) { (_, targetSummary) ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "totals") {
+                        RunningTotalsCard(summary = targetSummary)
+                    }
 
-            items(
-                items = summary.days,
-                key = { it.date.toString() },
-            ) { day ->
-                DayPlanRow(
-                    day = day,
-                    isToday = day.date == state.today,
-                    onAdjustPlanned = { delta -> viewModel.adjustPlannedDrinks(day.date, delta) },
-                    onEditActual = { editingActualDay = day },
-                )
+                    items(
+                        items = targetSummary.days,
+                        key = { it.date.toString() },
+                    ) { day ->
+                        DayPlanRow(
+                            day = day,
+                            isToday = day.date == state.today,
+                            onAdjustPlanned = { delta -> viewModel.adjustPlannedDrinks(day.date, delta) },
+                            onEditActual = { editingActualDay = day },
+                        )
+                    }
+                }
             }
         }
     }
@@ -175,7 +202,7 @@ private fun RunningTotalsCard(summary: WeekSummary) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
         Row(
@@ -238,9 +265,9 @@ private fun DayPlanRow(
         },
         colors = CardDefaults.cardColors(
             containerColor = if (isToday) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.surfaceContainerLowest
             },
         ),
     ) {

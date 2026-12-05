@@ -1,5 +1,12 @@
 package com.drinktracker.app.ui.today
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +21,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +32,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -76,20 +86,36 @@ fun TodayScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WeeklySummaryCard(summary: WeekSummary) {
+    val motion = MaterialTheme.motionScheme
     val isOverPlan = summary.plannedDaysCount > 0 && summary.totalActualDrinks > summary.totalPlannedDrinks
-    val progress = when {
+    val targetProgress = when {
         summary.totalPlannedDrinks > 0 ->
             (summary.totalActualDrinks.toFloat() / summary.totalPlannedDrinks.toFloat()).coerceIn(0f, 1f)
         summary.totalActualDrinks > 0 -> 1f
         else -> 0f
     }
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "WeeklyProgress",
+    )
+    val progressColor by animateColorAsState(
+        targetValue = if (isOverPlan) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "WeeklyProgressColor",
+    )
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
         Column(
@@ -140,16 +166,12 @@ private fun WeeklySummaryCard(summary: WeekSummary) {
                 }
 
                 LinearProgressIndicator(
-                    progress = { progress },
+                    progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp),
-                    color = if (isOverPlan) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    color = progressColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
             }
 
@@ -171,6 +193,7 @@ private fun WeeklySummaryCard(summary: WeekSummary) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TodayLoggingCard(
     state: TodayUiState,
@@ -178,6 +201,8 @@ private fun TodayLoggingCard(
     onIncrement: () -> Unit,
     onLogDryDay: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val motion = MaterialTheme.motionScheme
     val actual = state.todayActualDrinks
     val targetLabel = when (state.todayPlannedDrinks) {
         null -> "Not planned"
@@ -241,17 +266,26 @@ private fun TodayLoggingCard(
                 decrementEnabled = actual == null || actual > 0,
             )
 
-            if (actual == null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                FilledTonalButton(
-                    onClick = onLogDryDay,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                ) {
-                    Text(text = "Log Dry Day (0)")
+            AnimatedVisibility(
+                visible = actual == null,
+                enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+                exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec()),
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLogDryDay()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    ) {
+                        Text(text = "Log Dry Day (0)")
+                    }
                 }
             }
         }

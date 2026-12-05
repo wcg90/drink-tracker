@@ -43,6 +43,7 @@ import java.time.LocalDate
 @Composable
 fun HistoryScreen(
     viewModel: HistoryViewModel,
+    onWeekClick: (LocalDate) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -97,6 +98,7 @@ fun HistoryScreen(
             CompletedWeekCard(
                 week = week,
                 includeYear = week.weekStart.year != currentYear || week.weekEnd.year != currentYear,
+                onClick = { onWeekClick(week.weekStart) },
             )
         }
     }
@@ -106,11 +108,13 @@ fun HistoryScreen(
 private fun CompletedWeekCard(
     week: WeekSummary,
     includeYear: Boolean,
+    onClick: () -> Unit,
 ) {
     Card(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
         Column(
@@ -175,7 +179,7 @@ private fun CompletedWeekCard(
             if (week.targetStatus == WeekTargetStatus.INCOMPLETE) {
                 val dayWord = if (week.unloggedPlannedDaysCount == 1) "day" else "days"
                 Text(
-                    text = "${week.unloggedPlannedDaysCount} planned $dayWord still unlogged",
+                    text = "${week.unloggedPlannedDaysCount} planned $dayWord still unlogged · Tap to review",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
