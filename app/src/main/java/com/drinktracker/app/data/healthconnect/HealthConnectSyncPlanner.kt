@@ -10,6 +10,7 @@ sealed interface HealthConnectSyncOperation {
         val upsertClientRecordIds: List<String>,
         val deleteClientRecordIds: List<String>,
         val clientRecordVersion: Long,
+        val replaceExistingDay: Boolean = false,
     ) : HealthConnectSyncOperation
 
     data class DeleteDay(
@@ -29,6 +30,7 @@ object HealthConnectSyncPlanner {
         updatedAt: Long,
         syncEnabled: Boolean,
         hasPermission: Boolean,
+        replaceExistingDay: Boolean = false,
     ): HealthConnectSyncOperation {
         if (!syncEnabled || !hasPermission) {
             return HealthConnectSyncOperation.NoOp
@@ -36,7 +38,7 @@ object HealthConnectSyncPlanner {
 
         if (newActual != null && newActual > 0) {
             val upsertIds = (1..newActual).map { index -> clientRecordId(date, index) }
-            val pruneIds = if (previousActual != null && previousActual > newActual) {
+            val pruneIds = if (!replaceExistingDay && previousActual != null && previousActual > newActual) {
                 ((newActual + 1)..previousActual).map { index -> clientRecordId(date, index) }
             } else {
                 emptyList()
@@ -46,6 +48,7 @@ object HealthConnectSyncPlanner {
                 upsertClientRecordIds = upsertIds,
                 deleteClientRecordIds = pruneIds,
                 clientRecordVersion = updatedAt,
+                replaceExistingDay = replaceExistingDay,
             )
         }
 

@@ -18,6 +18,8 @@ object NotificationHelper {
 
     const val CHANNEL_ID = "daily_checkin_reminder"
     private const val NOTIFICATION_ID = 1001
+    private const val REQUEST_CODE_DRY_DAY = 101
+    private const val REQUEST_CODE_ADD_ONE = 102
 
     fun createNotificationChannel(context: Context) {
         val channel = NotificationChannel(
@@ -42,6 +44,10 @@ object NotificationHelper {
         }
     }
 
+    fun cancelCheckInReminder(context: Context) {
+        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    }
+
     fun showCheckInReminder(context: Context) {
         if (!hasNotificationPermission(context)) return
         createNotificationChannel(context)
@@ -56,6 +62,26 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val dryDayIntent = Intent(context, CheckInNotificationActionReceiver::class.java).apply {
+            action = CheckInNotificationActionReceiver.ACTION_LOG_DRY_DAY
+        }
+        val dryDayPendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_DRY_DAY,
+            dryDayIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val addOneIntent = Intent(context, CheckInNotificationActionReceiver::class.java).apply {
+            action = CheckInNotificationActionReceiver.ACTION_ADD_ONE_DRINK
+        }
+        val addOnePendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_ADD_ONE,
+            addOneIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.notification_checkin_title))
@@ -63,6 +89,16 @@ object NotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(
+                0,
+                context.getString(R.string.notification_action_dry_day),
+                dryDayPendingIntent,
+            )
+            .addAction(
+                0,
+                context.getString(R.string.notification_action_add_one),
+                addOnePendingIntent,
+            )
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)

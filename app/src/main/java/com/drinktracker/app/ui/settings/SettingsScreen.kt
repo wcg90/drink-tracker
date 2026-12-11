@@ -1,8 +1,13 @@
 package com.drinktracker.app.ui.settings
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,12 +56,63 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drinktracker.app.data.healthconnect.HealthConnectStatus
 import com.drinktracker.app.data.healthconnect.HealthConnectSyncManager
 import com.drinktracker.app.data.preferences.WeekStartDay
+import com.drinktracker.app.domain.LogicalClock
 import com.drinktracker.app.notifications.NotificationHelper
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 private val timeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+private val dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+
+private class CreatePersistableJsonDocumentContract : ActivityResultContract<String, Uri?>() {
+    override fun createIntent(context: Context, input: String): Intent {
+        return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, input)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? {
+        return if (resultCode == Activity.RESULT_OK) intent?.data else null
+    }
+}
+
+private class OpenPersistableJsonDocumentContract : ActivityResultContract<Unit, Uri?>() {
+    override fun createIntent(context: Context, input: Unit): Intent {
+        return Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("application/json", "text/plain", "application/octet-stream"),
+            )
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? {
+        return if (resultCode == Activity.RESULT_OK) intent?.data else null
+    }
+}
+
+private fun formatEpochMillis(timestamp: Long): String {
+    return Instant.ofEpochMilli(timestamp)
+        .atZone(ZoneId.systemDefault())
+        .format(dateTimeFormatter)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,6 +122,7 @@ fun SettingsScreen(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val hcStatus by viewModel.healthConnectStatus.collectAsStateWithLifecycle()
+    val recoverySyncState by viewModel.recoverySyncState.collectAsStateWithLifecycle()
     val bulkSyncState by viewModel.bulkSyncState.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -75,6 +132,7 @@ fun SettingsScreen(
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
     }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showAutoBackupTimePicker by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -105,10 +163,31 @@ fun SettingsScreen(
         }
     }
 
+    val recoveryPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        viewModel.refreshHealthConnectStatus()
+        if (results.values.any { it }) {
+            viewModel.setHealthConnectRecoverySyncEnabled(true)
+        }
+    }
+
     val createBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         uri?.let(viewModel::exportBackup)
+    }
+
+    val selectAutoBackupFileLauncher = rememberLauncherForActivityResult(
+        contract = CreatePersistableJsonDocumentContract(),
+    ) { uri ->
+        uri?.let(viewModel::onAutoBackupTargetSelected)
+    }
+
+    val linkExistingAutoBackupFileLauncher = rememberLauncherForActivityResult(
+        contract = OpenPersistableJsonDocumentContract(),
+    ) { uri ->
+        uri?.let(viewModel::onAutoBackupTargetSelected)
     }
 
     val openBackupLauncher = rememberLauncherForActivityResult(
@@ -160,6 +239,50 @@ fun SettingsScreen(
                             selected = prefs.weekStartDay == day,
                         ) {
                             Text(text = label)
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Late-Night Day Cutoff",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = "Drinks logged after midnight and before this time count toward the previous day.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val cutoffOptions = LogicalClock.SUPPORTED_CUTOFF_HOURS.map { hour ->
+                    hour to if (hour == 0) "Off" else "${hour}a"
+                }
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    cutoffOptions.forEachIndexed { index, (hour, label) ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = cutoffOptions.size,
+                            ),
+                            onClick = { viewModel.setDayCutoffHour(hour) },
+                            selected = prefs.dayCutoffHour == hour,
+                        ) {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -283,6 +406,9 @@ fun SettingsScreen(
             status = hcStatus,
             syncEnabled = prefs.healthConnectSyncEnabled,
             bulkSyncState = bulkSyncState,
+            recoverySyncEnabled = prefs.healthConnectRecoverySyncEnabled,
+            lastRecoverySyncAt = prefs.lastRecoverySyncAt,
+            recoverySyncState = recoverySyncState,
             onToggleSync = { checked ->
                 if (checked && hcStatus == HealthConnectStatus.NOT_CONNECTED) {
                     healthConnectPermissionLauncher.launch(
@@ -298,6 +424,21 @@ fun SettingsScreen(
                 )
             },
             onSyncAllPastData = { viewModel.syncAllPastData() },
+            onToggleRecoverySync = { checked ->
+                if (checked && !recoverySyncState.hasAnyPermission) {
+                    recoveryPermissionLauncher.launch(
+                        HealthConnectSyncManager.ALL_RECOVERY_READ_PERMISSIONS,
+                    )
+                } else {
+                    viewModel.setHealthConnectRecoverySyncEnabled(checked)
+                }
+            },
+            onGrantRecoveryPermissions = {
+                recoveryPermissionLauncher.launch(
+                    HealthConnectSyncManager.ALL_RECOVERY_READ_PERMISSIONS,
+                )
+            },
+            onSyncPastRecovery = { viewModel.syncPastRecovery() },
             onManagePermissions = {
                 runCatching {
                     context.startActivity(viewModel.createManageHealthConnectIntent())
@@ -307,6 +448,13 @@ fun SettingsScreen(
 
         BackupRestoreCard(
             backupState = backupState,
+            autoBackupEnabled = prefs.autoBackupEnabled,
+            autoBackupDisplayName = prefs.autoBackupDisplayName,
+            autoBackupHasTarget = !prefs.autoBackupUri.isNullOrBlank(),
+            autoBackupHour = prefs.autoBackupHour,
+            autoBackupMinute = prefs.autoBackupMinute,
+            lastAutoBackupAt = prefs.lastAutoBackupAt,
+            lastAutoBackupError = prefs.lastAutoBackupError,
             onExportClick = {
                 createBackupLauncher.launch(viewModel.defaultBackupFilename())
             },
@@ -315,6 +463,21 @@ fun SettingsScreen(
                     arrayOf("application/json", "text/plain", "application/octet-stream"),
                 )
             },
+            onToggleAutoBackup = { checked ->
+                if (checked && prefs.autoBackupUri.isNullOrBlank()) {
+                    selectAutoBackupFileLauncher.launch(viewModel.defaultAutoBackupFilename())
+                } else {
+                    viewModel.setAutoBackupEnabled(checked)
+                }
+            },
+            onSelectAutoBackupFile = {
+                selectAutoBackupFileLauncher.launch(viewModel.defaultAutoBackupFilename())
+            },
+            onLinkExistingAutoBackupFile = {
+                linkExistingAutoBackupFileLauncher.launch(Unit)
+            },
+            onAutoBackupTimeClick = { showAutoBackupTimePicker = true },
+            onRunAutoBackupNow = { viewModel.runAutoBackupNow() },
         )
     }
 
@@ -347,15 +510,51 @@ fun SettingsScreen(
         )
     }
 
+    if (showAutoBackupTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = prefs.autoBackupHour,
+            initialMinute = prefs.autoBackupMinute,
+        )
+        AlertDialog(
+            onDismissRequest = { showAutoBackupTimePicker = false },
+            title = { Text("Select Daily Backup Time") },
+            text = {
+                TimePicker(state = timePickerState)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setAutoBackupTime(timePickerState.hour, timePickerState.minute)
+                        showAutoBackupTimePicker = false
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAutoBackupTimePicker = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     backupState.pendingRestore?.let { payload ->
         val recordCount = payload.dailyRecords.size
         val recordWord = if (recordCount == 1) "daily record" else "daily records"
+        val recoveryCount = payload.overnightRecovery.size
+        val recoverySummary = if (recoveryCount > 0) {
+            val nightWord = if (recoveryCount == 1) "recovery night" else "recovery nights"
+            " and $recoveryCount $nightWord"
+        } else {
+            ""
+        }
         AlertDialog(
             onDismissRequest = { viewModel.dismissRestoreDialog() },
             title = { Text("Restore Backup?") },
             text = {
                 Text(
-                    "Found $recordCount $recordWord in this backup. Matching dates will be updated and your week start and reminder preferences will be restored.",
+                    "Found $recordCount $recordWord$recoverySummary in this backup. Matching dates will be updated and your week start and reminder preferences will be restored.",
                 )
             },
             confirmButton = {
@@ -377,9 +576,15 @@ private fun HealthConnectCard(
     status: HealthConnectStatus,
     syncEnabled: Boolean,
     bulkSyncState: BulkSyncUiState,
+    recoverySyncEnabled: Boolean,
+    lastRecoverySyncAt: Long?,
+    recoverySyncState: RecoverySyncUiState,
     onToggleSync: (Boolean) -> Unit,
     onGrantPermission: () -> Unit,
     onSyncAllPastData: () -> Unit,
+    onToggleRecoverySync: (Boolean) -> Unit,
+    onGrantRecoveryPermissions: () -> Unit,
+    onSyncPastRecovery: () -> Unit,
     onManagePermissions: () -> Unit,
 ) {
     val (statusLabel, badgeContainer, badgeContent) = when (status) {
@@ -515,6 +720,120 @@ private fun HealthConnectCard(
                     )
                 }
             }
+
+            if (recoverySyncState.available) {
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Import Overnight Recovery",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = "Reads sleep stages, sleeping HR, RHR, and HRV to correlate with drinking days.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = recoverySyncEnabled && recoverySyncState.hasAnyPermission,
+                        onCheckedChange = onToggleRecoverySync,
+                    )
+                }
+
+                if (!recoverySyncState.hasAnyPermission || !recoverySyncState.hasAllCorePermissions) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onGrantRecoveryPermissions,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                if (recoverySyncState.hasAnyPermission) {
+                                    "Grant Missing Permissions"
+                                } else {
+                                    "Grant Recovery Permissions"
+                                },
+                            )
+                        }
+                        TextButton(onClick = onManagePermissions) {
+                            Text("Open Health Connect")
+                        }
+                    }
+                }
+
+                if (recoverySyncState.hasAnyPermission) {
+                    FilledTonalButton(
+                        onClick = onSyncPastRecovery,
+                        enabled = !recoverySyncState.isSyncing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (recoverySyncState.isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Syncing Recovery...")
+                        } else {
+                            Text("Sync Past Recovery")
+                        }
+                    }
+                }
+
+                recoverySyncState.statusMessage?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (recoverySyncEnabled &&
+                    recoverySyncState.hasAnyPermission &&
+                    !recoverySyncState.hasBackgroundPermission
+                ) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Background Health Connect access is off — overnight metrics refresh when you open the app, but daily auto-backup won't pull new sleep data in the background.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onGrantRecoveryPermissions) {
+                                Text("Grant")
+                            }
+                        }
+                    }
+                }
+
+                lastRecoverySyncAt?.let { syncedAt ->
+                    Text(
+                        text = "Last recovery sync: ${formatEpochMillis(syncedAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
@@ -522,8 +841,20 @@ private fun HealthConnectCard(
 @Composable
 private fun BackupRestoreCard(
     backupState: BackupUiState,
+    autoBackupEnabled: Boolean,
+    autoBackupDisplayName: String?,
+    autoBackupHasTarget: Boolean,
+    autoBackupHour: Int,
+    autoBackupMinute: Int,
+    lastAutoBackupAt: Long?,
+    lastAutoBackupError: String?,
     onExportClick: () -> Unit,
     onImportClick: () -> Unit,
+    onToggleAutoBackup: (Boolean) -> Unit,
+    onSelectAutoBackupFile: () -> Unit,
+    onLinkExistingAutoBackupFile: () -> Unit,
+    onAutoBackupTimeClick: () -> Unit,
+    onRunAutoBackupNow: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -542,7 +873,7 @@ private fun BackupRestoreCard(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                text = "Export or restore your local drink records and preferences as a JSON file.",
+                text = "Export or restore your drink records, overnight recovery, and preferences as JSON.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -565,6 +896,119 @@ private fun BackupRestoreCard(
                 ) {
                     Text("Import Backup")
                 }
+            }
+
+            HorizontalDivider()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Daily Auto-Backup (Google Drive)",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = "Pick a file in Google Drive once — Drink Tracker updates it daily and Drive keeps 30-day version history.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = autoBackupEnabled && autoBackupHasTarget,
+                    onCheckedChange = onToggleAutoBackup,
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Backup File",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = autoBackupDisplayName ?: "Not selected",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextButton(
+                        onClick = onSelectAutoBackupFile,
+                        enabled = !backupState.isBusy,
+                    ) {
+                        Text(if (autoBackupHasTarget) "New File" else "Create New File")
+                    }
+                    TextButton(
+                        onClick = onLinkExistingAutoBackupFile,
+                        enabled = !backupState.isBusy,
+                    ) {
+                        Text("Link Existing")
+                    }
+                }
+            }
+
+            val formattedAutoBackupTime = LocalTime.of(autoBackupHour, autoBackupMinute)
+                .format(timeFormatter)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = autoBackupEnabled && autoBackupHasTarget) {
+                        onAutoBackupTimeClick()
+                    }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Backup Time",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (autoBackupEnabled && autoBackupHasTarget) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                Text(
+                    text = formattedAutoBackupTime,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (autoBackupEnabled && autoBackupHasTarget) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+
+            if (autoBackupHasTarget) {
+                OutlinedButton(
+                    onClick = onRunAutoBackupNow,
+                    enabled = !backupState.isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Back Up Now")
+                }
+            }
+
+            lastAutoBackupError?.let { errorMsg ->
+                Text(
+                    text = errorMsg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } ?: lastAutoBackupAt?.let { backedUpAt ->
+                Text(
+                    text = "Last auto-backup: ${formatEpochMillis(backedUpAt)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             if (backupState.isBusy) {

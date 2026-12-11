@@ -1,6 +1,7 @@
 package com.drinktracker.app.domain
 
 import com.drinktracker.app.data.local.DailyRecordEntity
+import com.drinktracker.app.data.local.OvernightRecoveryEntity
 import com.drinktracker.app.data.preferences.WeekStartDay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -24,6 +25,7 @@ object WeekCalculator {
     fun summarizeWeek(
         weekStart: LocalDate,
         recordsByDate: Map<LocalDate, DailyRecordEntity>,
+        recoveryByDate: Map<LocalDate, OvernightRecoveryEntity> = emptyMap(),
     ): WeekSummary {
         val days = (0L..6L).map { offset ->
             val dayDate = weekStart.plusDays(offset)
@@ -32,6 +34,7 @@ object WeekCalculator {
                 date = dayDate,
                 plannedDrinks = record?.plannedDrinks,
                 actualDrinks = record?.actualDrinks,
+                overnightRecovery = recoveryByDate[dayDate],
             )
         }
 

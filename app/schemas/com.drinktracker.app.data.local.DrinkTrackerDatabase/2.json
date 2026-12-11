@@ -1,0 +1,126 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "4231678d39d8f4c2f961d1a5e3b439cc",
+    "entities": [
+      {
+        "tableName": "daily_records",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date` TEXT NOT NULL, `plannedDrinks` INTEGER, `actualDrinks` INTEGER, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`date`))",
+        "fields": [
+          {
+            "fieldPath": "date",
+            "columnName": "date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "plannedDrinks",
+            "columnName": "plannedDrinks",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "actualDrinks",
+            "columnName": "actualDrinks",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "date"
+          ]
+        }
+      },
+      {
+        "tableName": "overnight_recovery",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date` TEXT NOT NULL, `sleepDurationMinutes` INTEGER, `deepSleepMinutes` INTEGER, `remSleepMinutes` INTEGER, `sleepSegments` INTEGER, `sleepingHrAvgBpm` REAL, `sleepingHrP10Bpm` REAL, `sleepingHrMinBpm` INTEGER, `restingHeartRateBpm` INTEGER, `hrvRmssdMs` REAL, `respiratoryRateBpm` REAL, `sourcePackage` TEXT, `syncedAt` INTEGER NOT NULL, PRIMARY KEY(`date`))",
+        "fields": [
+          {
+            "fieldPath": "date",
+            "columnName": "date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sleepDurationMinutes",
+            "columnName": "sleepDurationMinutes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "deepSleepMinutes",
+            "columnName": "deepSleepMinutes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "remSleepMinutes",
+            "columnName": "remSleepMinutes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sleepSegments",
+            "columnName": "sleepSegments",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sleepingHrAvgBpm",
+            "columnName": "sleepingHrAvgBpm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sleepingHrP10Bpm",
+            "columnName": "sleepingHrP10Bpm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sleepingHrMinBpm",
+            "columnName": "sleepingHrMinBpm",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "restingHeartRateBpm",
+            "columnName": "restingHeartRateBpm",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "hrvRmssdMs",
+            "columnName": "hrvRmssdMs",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "respiratoryRateBpm",
+            "columnName": "respiratoryRateBpm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sourcePackage",
+            "columnName": "sourcePackage",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "syncedAt",
+            "columnName": "syncedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "date"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4231678d39d8f4c2f961d1a5e3b439cc')"
+    ]
+  }
+}

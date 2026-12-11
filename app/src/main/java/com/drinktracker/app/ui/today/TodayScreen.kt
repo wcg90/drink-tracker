@@ -40,13 +40,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.drinktracker.app.domain.LastNightRecoverySummary
+import com.drinktracker.app.domain.LogicalClock
+import com.drinktracker.app.domain.RecoveryStatsCalculator
 import com.drinktracker.app.domain.WeekCalculator
 import com.drinktracker.app.domain.WeekSummary
 import com.drinktracker.app.ui.components.LargeDrinkStepper
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val todayDateFormatter = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())
+private val lateNightDayFormatter = DateTimeFormatter.ofPattern("EEEE", Locale.getDefault())
 
 @Composable
 fun TodayScreen(
@@ -75,6 +80,10 @@ fun TodayScreen(
     ) {
         state.weekSummary?.let { summary ->
             WeeklySummaryCard(summary = summary)
+        }
+
+        state.lastNightRecovery?.let { lastNight ->
+            LastNightRecoveryCard(recovery = lastNight)
         }
 
         TodayLoggingCard(
@@ -193,6 +202,176 @@ private fun WeeklySummaryCard(summary: WeekSummary) {
     }
 }
 
+@Composable
+private fun LastNightRecoveryCard(recovery: LastNightRecoverySummary) {
+    val tabularValueStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+    val tabularSupportStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+    val yesterdayLabel = when (val drinks = recovery.yesterdayActualDrinks) {
+        null -> "Yesterday: Unlogged"
+        0 -> "Yesterday: Dry"
+        1 -> "Yesterday: 1 drink"
+        else -> "Yesterday: $drinks drinks"
+    }
+    val badgeContainer = when {
+        recovery.isBackToBackWarning -> MaterialTheme.colorScheme.errorContainer
+        recovery.yesterdayActualDrinks == 0 -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val badgeContent = when {
+        recovery.isBackToBackWarning -> MaterialTheme.colorScheme.onErrorContainer
+        recovery.yesterdayActualDrinks == 0 -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Last Night's Recovery",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = badgeContainer,
+                ) {
+                    Text(
+                        text = yesterdayLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = badgeContent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            if (recovery.isBackToBackWarning) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Drank yesterday · Back-to-back nights compound heart-rate strain.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val sleepValue = recovery.sleepDurationMinutes?.let { mins ->
+                    "${mins / 60}h ${mins % 60}m"
+                } ?: "—"
+                val splitSleep = (recovery.sleepSegments ?: 1) > 1
+                val sleepSupport = if (splitSleep) {
+                    "${recovery.sleepSegments} segments"
+                } else {
+                    "Asleep"
+                }
+                LastNightMetricItem(
+                    label = "Sleep",
+                    value = sleepValue,
+                    supporting = sleepSupport,
+                    supportingColor = if (splitSleep) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    valueStyle = tabularValueStyle,
+                    supportStyle = tabularSupportStyle,
+                    modifier = Modifier.weight(1f),
+                )
+
+                val hrValue = recovery.sleepingHrAvgBpm?.let { "${it.roundToInt()} bpm" } ?: "—"
+                val hrDeltaRounded = recovery.sleepingHrDeltaVsDry?.roundToInt()
+                val hrElevated = (recovery.sleepingHrDeltaVsDry ?: 0.0) >= RecoveryStatsCalculator.HIGH_STRAIN_HR_DELTA_BPM
+                val hrSupport = hrDeltaRounded?.let { delta ->
+                    val prefix = if (delta >= 0) "+" else ""
+                    "$prefix$delta vs dry"
+                } ?: "Avg sleeping"
+                LastNightMetricItem(
+                    label = "Sleep HR",
+                    value = hrValue,
+                    supporting = hrSupport,
+                    supportingColor = if (hrElevated) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    valueStyle = tabularValueStyle,
+                    supportStyle = tabularSupportStyle,
+                    modifier = Modifier.weight(1f),
+                )
+
+                val hrvValue = recovery.hrvRmssdMs?.let { "${it.roundToInt()} ms" } ?: "—"
+                val hrvDeltaRounded = recovery.hrvDeltaVsDry?.roundToInt()
+                val hrvSupport = hrvDeltaRounded?.let { delta ->
+                    val prefix = if (delta >= 0) "+" else ""
+                    "$prefix$delta vs dry"
+                } ?: "RMSSD"
+                LastNightMetricItem(
+                    label = "HRV",
+                    value = hrvValue,
+                    supporting = hrvSupport,
+                    supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    valueStyle = tabularValueStyle,
+                    supportStyle = tabularSupportStyle,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LastNightMetricItem(
+    label: String,
+    value: String,
+    supporting: String,
+    supportingColor: androidx.compose.ui.graphics.Color,
+    valueStyle: androidx.compose.ui.text.TextStyle,
+    supportStyle: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = valueStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = supporting,
+            style = supportStyle,
+            color = supportingColor,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TodayLoggingCard(
@@ -204,11 +383,15 @@ private fun TodayLoggingCard(
     val haptics = LocalHapticFeedback.current
     val motion = MaterialTheme.motionScheme
     val actual = state.todayActualDrinks
-    val targetLabel = when (state.todayPlannedDrinks) {
+    val isOverPlan = state.todayPlannedDrinks != null &&
+        actual != null &&
+        actual > state.todayPlannedDrinks
+    val baseTargetLabel = when (state.todayPlannedDrinks) {
         null -> "Not planned"
         0 -> "Dry Day (0)"
         else -> "Planned: ${state.todayPlannedDrinks}"
     }
+    val targetLabel = if (isOverPlan) "$baseTargetLabel · Over plan" else baseTargetLabel
 
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -226,21 +409,30 @@ private fun TodayLoggingCard(
                     text = state.today.format(todayDateFormatter),
                     style = MaterialTheme.typography.headlineSmall,
                 )
+                if (state.isInLateNightWindow) {
+                    val dayName = state.today.format(lateNightDayFormatter)
+                    val cutoffLabel = LogicalClock.formatCutoffHourLabel(state.dayCutoffHour)
+                    Text(
+                        text = "Counting toward $dayName until $cutoffLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = if (state.todayPlannedDrinks == 0) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
+                    color = when {
+                        isOverPlan -> MaterialTheme.colorScheme.errorContainer
+                        state.todayPlannedDrinks == 0 -> MaterialTheme.colorScheme.primaryContainer
+                        else -> MaterialTheme.colorScheme.secondaryContainer
                     },
                 ) {
                     Text(
                         text = targetLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (state.todayPlannedDrinks == 0) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                        color = when {
+                            isOverPlan -> MaterialTheme.colorScheme.onErrorContainer
+                            state.todayPlannedDrinks == 0 -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSecondaryContainer
                         },
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )

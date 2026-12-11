@@ -8,16 +8,43 @@ import com.drinktracker.app.domain.WeekCalculator
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
-class DailyRecordRepository(
-    private val database: DrinkTrackerDatabase,
-    private val dao: DailyRecordDao = database.dailyRecordDao(),
+internal interface TransactionRunner {
+    suspend fun <T> run(block: suspend () -> T): T
+}
+
+class DailyRecordRepository internal constructor(
+    private val dao: DailyRecordDao,
+    private val transactionRunner: TransactionRunner,
     private val onActualDrinksChanged: suspend (
         date: LocalDate,
         previousActual: Int?,
         newActual: Int?,
         updatedAt: Long,
     ) -> Unit = { _, _, _, _ -> },
+    private val onPlannedDrinksChanged: suspend (date: LocalDate) -> Unit = {},
 ) {
+
+    constructor(
+        database: DrinkTrackerDatabase,
+        dao: DailyRecordDao = database.dailyRecordDao(),
+        onActualDrinksChanged: suspend (
+            date: LocalDate,
+            previousActual: Int?,
+            newActual: Int?,
+            updatedAt: Long,
+        ) -> Unit = { _, _, _, _ -> },
+        onPlannedDrinksChanged: suspend (date: LocalDate) -> Unit = {},
+    ) : this(
+        dao = dao,
+        transactionRunner = object : TransactionRunner {
+            override suspend fun <T> run(block: suspend () -> T): T {
+                return database.withTransaction { block() }
+            }
+        },
+        onActualDrinksChanged = onActualDrinksChanged,
+        onPlannedDrinksChanged = onPlannedDrinksChanged,
+    )
+
     fun observeByDate(date: LocalDate): Flow<DailyRecordEntity?> {
         return dao.observeByDate(date.toString())
     }
@@ -43,7 +70,7 @@ class DailyRecordRepository(
     }
 
     suspend fun upsertAllInTransaction(records: List<DailyRecordEntity>) {
-        database.withTransaction {
+        transactionRunner.run {
             dao.upsertAll(records)
         }
     }
@@ -55,6 +82,7 @@ class DailyRecordRepository(
             (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
                 .copy(plannedDrinks = sanitized, updatedAt = now)
         }
+        runCatching { onPlannedDrinksChanged(date) }
     }
 
     suspend fun setActualDrinks(date: LocalDate, actualDrinks: Int?) {
@@ -86,6 +114,7 @@ class DailyRecordRepository(
             (existing ?: DailyRecordEntity(date = date.toString(), updatedAt = now))
                 .copy(plannedDrinks = next, updatedAt = now)
         }
+        runCatching { onPlannedDrinksChanged(date) }
     }
 
     suspend fun adjustActualDrinks(date: LocalDate, delta: Int) {
@@ -119,7 +148,7 @@ class DailyRecordRepository(
         val priorWeekStart = weekStart.minusDays(7)
         val priorWeekEnd = weekStart.minusDays(1)
 
-        return database.withTransaction {
+        val populatedDates = transactionRunner.run {
             val targetRecords = dao.getByDateRange(weekStart.toString(), weekEnd.toString())
             val priorRecords = dao.getByDateRange(priorWeekStart.toString(), priorWeekEnd.toString())
             val planToPersist = WeekCalculator.computeAutoPopulatedPlan(
@@ -129,7 +158,7 @@ class DailyRecordRepository(
                 priorWeekRecords = priorRecords,
             )
             if (planToPersist.isEmpty()) {
-                return@withTransaction false
+                return@run emptySet<LocalDate>()
             }
 
             val targetByIso = targetRecords.associateBy { it.date }
@@ -142,8 +171,12 @@ class DailyRecordRepository(
                         .copy(plannedDrinks = plannedDrinks, updatedAt = now),
                 )
             }
-            true
+            planToPersist.keys.toSet()
         }
+        populatedDates.forEach { populatedDate ->
+            runCatching { onPlannedDrinksChanged(populatedDate) }
+        }
+        return populatedDates.isNotEmpty()
     }
 
     private suspend fun updateRecordField(
@@ -151,7 +184,7 @@ class DailyRecordRepository(
         transform: (DailyRecordEntity?) -> DailyRecordEntity,
     ): Pair<DailyRecordEntity?, DailyRecordEntity> {
         val isoDate = date.toString()
-        return database.withTransaction {
+        return transactionRunner.run {
             val existing = dao.getByDate(isoDate)
             val updated = transform(existing)
             if (updated.plannedDrinks == null && updated.actualDrinks == null) {

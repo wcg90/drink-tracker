@@ -44,11 +44,11 @@ class PermissionsRationaleActivity : ComponentActivity() {
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = "Drink Tracker is 100% offline with no internet access, accounts, or analytics. All drink plans and daily logs remain on your device.",
+                            text = "Drink Tracker stores all drink plans, logs, and synced recovery summaries locally on your device, with no analytics or third-party servers. If you enable automatic daily backup, it writes only to the file you explicitly choose (such as in Google Drive).",
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(
-                            text = "If you enable Health Connect syncing in Settings, Drink Tracker only writes and deletes alcohol consumption records corresponding to the daily drink counts you log. It does not read any Health Connect data.",
+                            text = "If you enable Health Connect syncing in Settings, Drink Tracker can write alcohol consumption records for logged drinks and optionally read sleep sessions, heart rate, resting heart rate, heart rate variability (HRV), and respiratory rate to show overnight recovery metrics.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

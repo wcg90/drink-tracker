@@ -1,5 +1,6 @@
 package com.drinktracker.app.domain
 
+import com.drinktracker.app.data.local.OvernightRecoveryEntity
 import java.time.LocalDate
 
 enum class WeekTargetStatus {
@@ -13,6 +14,7 @@ data class DayRecordItem(
     val date: LocalDate,
     val plannedDrinks: Int?,
     val actualDrinks: Int?,
+    val overnightRecovery: OvernightRecoveryEntity? = null,
 )
 
 data class WeekSummary(

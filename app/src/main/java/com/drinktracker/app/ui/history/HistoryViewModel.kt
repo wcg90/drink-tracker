@@ -4,37 +4,96 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drinktracker.app.data.preferences.UserPreferencesRepository
 import com.drinktracker.app.data.repository.DailyRecordRepository
+import com.drinktracker.app.data.repository.OvernightRecoveryRepository
+import com.drinktracker.app.domain.HistoryStats
+import com.drinktracker.app.domain.HistoryStatsCalculator
+import com.drinktracker.app.domain.LogicalClock
+import com.drinktracker.app.domain.RecoveryReportFormatter
+import com.drinktracker.app.domain.RecoveryStatsCalculator
+import com.drinktracker.app.domain.RecoverySummaryStats
+import com.drinktracker.app.domain.RecoveryTimelinePoint
 import com.drinktracker.app.domain.WeekCalculator
+import com.drinktracker.app.domain.WeekRecoverySummary
 import com.drinktracker.app.domain.WeekSummary
+import com.drinktracker.app.domain.WeeklyTrendPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 data class HistoryUiState(
     val completedWeeks: List<WeekSummary> = emptyList(),
+    val stats: HistoryStats = HistoryStats(),
+    val recentWeeklyTotals: List<WeeklyTrendPoint> = emptyList(),
+    val recoveryStats: RecoverySummaryStats = RecoverySummaryStats(),
+    val weekRecoveryByStart: Map<LocalDate, WeekRecoverySummary> = emptyMap(),
+    val timelinePoints: List<RecoveryTimelinePoint> = emptyList(),
+    val shareableReportText: String = "",
+    val currentYear: Int = LocalDate.now().year,
 )
 
 class HistoryViewModel(
     dailyRecordRepository: DailyRecordRepository,
+    overnightRecoveryRepository: OvernightRecoveryRepository,
     userPreferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
-    private val currentDate = MutableStateFlow(LocalDate.now())
+    private val currentDateTime = MutableStateFlow(LocalDateTime.now())
 
     val uiState: StateFlow<HistoryUiState> = combine(
         dailyRecordRepository.observeAll(),
+        overnightRecoveryRepository.observeAll(),
         userPreferencesRepository.preferencesFlow,
-        currentDate,
-    ) { records, prefs, today ->
+        currentDateTime,
+    ) { records, recoveries, prefs, dateTime ->
+        val logicalToday = LogicalClock.logicalDate(dateTime, prefs.dayCutoffHour)
+        val completedWeeks = WeekCalculator.buildCompletedWeeks(
+            records = records,
+            today = logicalToday,
+            weekStartDay = prefs.weekStartDay,
+        )
+        val stats = HistoryStatsCalculator.calculate(
+            records = records,
+            completedWeeks = completedWeeks,
+            today = logicalToday,
+        )
+        val recoveryByIso = recoveries.associateBy { it.date }
+        val recoveryByLocalDate = recoveries.mapNotNull { entity ->
+            runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { it to entity }
+        }.toMap()
+        val recoveryStats = RecoveryStatsCalculator.calculate(
+            records = records,
+            recoveryByDate = recoveryByIso,
+        )
+        val weekRecoveryByStart = completedWeeks.mapNotNull { week ->
+            RecoveryStatsCalculator.summarizeWeek(week.weekStart, recoveryByLocalDate)
+                ?.let { week.weekStart to it }
+        }.toMap()
+        val timelinePoints = RecoveryStatsCalculator.buildTimelinePoints(
+            records = records,
+            recoveryByDate = recoveryByIso,
+            endDate = logicalToday,
+            days = 30,
+        )
+        val shareableReportText = RecoveryReportFormatter.formatThirtyDaySummary(
+            timeline = timelinePoints,
+            stats = recoveryStats,
+            historyStats = stats,
+            today = logicalToday,
+        )
+
         HistoryUiState(
-            completedWeeks = WeekCalculator.buildCompletedWeeks(
-                records = records,
-                today = today,
-                weekStartDay = prefs.weekStartDay,
-            ),
+            completedWeeks = completedWeeks,
+            stats = stats,
+            recentWeeklyTotals = stats.recentWeeklyTotals,
+            recoveryStats = recoveryStats,
+            weekRecoveryByStart = weekRecoveryByStart,
+            timelinePoints = timelinePoints,
+            shareableReportText = shareableReportText,
+            currentYear = logicalToday.year,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -43,9 +102,9 @@ class HistoryViewModel(
     )
 
     fun refreshDate() {
-        val now = LocalDate.now()
-        if (currentDate.value != now) {
-            currentDate.value = now
+        val now = LocalDateTime.now()
+        if (currentDateTime.value != now) {
+            currentDateTime.value = now
         }
     }
 }

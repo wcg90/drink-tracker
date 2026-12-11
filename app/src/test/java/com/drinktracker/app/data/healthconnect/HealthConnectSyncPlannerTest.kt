@@ -123,4 +123,31 @@ class HealthConnectSyncPlannerTest {
             ),
         )
     }
+
+    @Test
+    fun `plan sets replaceExistingDay flag for bulk sync without trailing id list`() {
+        val op = HealthConnectSyncPlanner.plan(
+            date = date,
+            previousActual = 4,
+            newActual = 2,
+            updatedAt = 777L,
+            syncEnabled = true,
+            hasPermission = true,
+            replaceExistingDay = true,
+        )
+
+        assertEquals(
+            HealthConnectSyncOperation.UpsertAndPrune(
+                date = date,
+                upsertClientRecordIds = listOf(
+                    "drink-tracker-2026-11-27-1",
+                    "drink-tracker-2026-11-27-2",
+                ),
+                deleteClientRecordIds = emptyList(),
+                clientRecordVersion = 777L,
+                replaceExistingDay = true,
+            ),
+            op,
+        )
+    }
 }

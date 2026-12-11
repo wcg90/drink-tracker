@@ -46,12 +46,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drinktracker.app.domain.DayRecordItem
+import com.drinktracker.app.domain.RecoveryCohortSummary
+import com.drinktracker.app.domain.RecoveryStatsCalculator
 import com.drinktracker.app.domain.WeekCalculator
 import com.drinktracker.app.domain.WeekSummary
 import com.drinktracker.app.ui.components.CompactDrinkStepper
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val dayNameFormatter = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
 private val monthDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
@@ -123,7 +126,9 @@ fun WeekPlanScreen(
                         DayPlanRow(
                             day = day,
                             isToday = day.date == state.today,
+                            dryBaseline = state.dryRecoveryBaseline,
                             onAdjustPlanned = { delta -> viewModel.adjustPlannedDrinks(day.date, delta) },
+                            onClearPlanned = { viewModel.setPlannedDrinks(day.date, null) },
                             onEditActual = { editingActualDay = day },
                         )
                     }
@@ -199,6 +204,9 @@ private fun WeekSwitcherHeader(
 
 @Composable
 private fun RunningTotalsCard(summary: WeekSummary) {
+    val isWeekOverPlan = summary.plannedDaysCount > 0 &&
+        summary.totalActualDrinks > summary.totalPlannedDrinks
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -218,6 +226,11 @@ private fun RunningTotalsCard(summary: WeekSummary) {
             TotalMetricColumn(
                 label = "Actual Drinks",
                 value = summary.totalActualDrinks.toString(),
+                valueColor = if (isWeekOverPlan) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
             )
             TotalMetricColumn(
                 label = "Planned Dry Days",
@@ -231,12 +244,13 @@ private fun RunningTotalsCard(summary: WeekSummary) {
 private fun TotalMetricColumn(
     label: String,
     value: String,
+    valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = valueColor,
         )
         Text(
             text = label,
@@ -250,11 +264,14 @@ private fun TotalMetricColumn(
 private fun DayPlanRow(
     day: DayRecordItem,
     isToday: Boolean,
+    dryBaseline: RecoveryCohortSummary,
     onAdjustPlanned: (Int) -> Unit,
+    onClearPlanned: () -> Unit,
     onEditActual: () -> Unit,
 ) {
     val planned = day.plannedDrinks
     val actual = day.actualDrinks
+    val isDayOverPlan = planned != null && actual != null && actual > planned
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -289,35 +306,94 @@ private fun DayPlanRow(
                     0 -> "Planned: Dry Day"
                     else -> "Planned: $planned"
                 }
-                Text(
-                    text = plannedStatus,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = plannedStatus,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (planned != null) {
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable(onClick = onClearPlanned)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 Surface(
                     onClick = onEditActual,
                     shape = MaterialTheme.shapes.small,
-                    color = when (actual) {
-                        null -> MaterialTheme.colorScheme.surfaceVariant
-                        0 -> MaterialTheme.colorScheme.primaryContainer
+                    color = when {
+                        isDayOverPlan -> MaterialTheme.colorScheme.errorContainer
+                        actual == null -> MaterialTheme.colorScheme.surfaceVariant
+                        actual == 0 -> MaterialTheme.colorScheme.primaryContainer
                         else -> MaterialTheme.colorScheme.secondaryContainer
                     },
                     modifier = Modifier.padding(top = 6.dp),
                 ) {
                     Text(
-                        text = when (actual) {
-                            null -> "Actual: Tap to log"
-                            0 -> "Actual: Dry (0)"
+                        text = when {
+                            actual == null -> "Actual: Tap to log"
+                            actual == 0 && isDayOverPlan -> "Actual: 0 · Over plan"
+                            actual == 0 -> "Actual: Dry (0)"
+                            isDayOverPlan -> "Actual: $actual · Over plan"
                             else -> "Actual: $actual"
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = when (actual) {
-                            null -> MaterialTheme.colorScheme.onSurfaceVariant
-                            0 -> MaterialTheme.colorScheme.onPrimaryContainer
+                        color = when {
+                            isDayOverPlan -> MaterialTheme.colorScheme.onErrorContainer
+                            actual == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            actual == 0 -> MaterialTheme.colorScheme.onPrimaryContainer
                             else -> MaterialTheme.colorScheme.onSecondaryContainer
                         },
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
+                }
+
+                day.overnightRecovery?.let { recovery ->
+                    val isHighStrain = RecoveryStatsCalculator.isHighStrainNight(recovery, dryBaseline)
+                    val metrics = buildList {
+                        recovery.sleepDurationMinutes?.let { mins ->
+                            val hours = mins / 60
+                            val rem = mins % 60
+                            add("Sleep ${hours}h ${rem}m")
+                        }
+                        if ((recovery.sleepSegments ?: 1) > 1) {
+                            add("${recovery.sleepSegments} segs")
+                        }
+                        recovery.sleepingHrAvgBpm?.let { hr ->
+                            val deltaSuffix = dryBaseline.avgSleepingHrBpm?.let { base ->
+                                val delta = hr - base
+                                if (delta >= RecoveryStatsCalculator.HIGH_STRAIN_HR_DELTA_BPM) {
+                                    " (+${delta.roundToInt()})"
+                                } else {
+                                    ""
+                                }
+                            }.orEmpty()
+                            add("HR ${hr.roundToInt()} bpm$deltaSuffix")
+                        }
+                        recovery.hrvRmssdMs?.let { hrv ->
+                            add("HRV ${hrv.roundToInt()} ms")
+                        }
+                    }
+                    if (metrics.isNotEmpty()) {
+                        Text(
+                            text = metrics.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (isHighStrain) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
 

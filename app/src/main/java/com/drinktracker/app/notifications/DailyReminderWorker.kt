@@ -4,8 +4,9 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.drinktracker.app.DrinkTrackerApplication
+import com.drinktracker.app.domain.LogicalClock
 import kotlinx.coroutines.flow.first
-import java.time.LocalDate
+import java.time.LocalDateTime
 
 class DailyReminderWorker(
     appContext: Context,
@@ -21,7 +22,8 @@ class DailyReminderWorker(
             return Result.success()
         }
 
-        val todayRecord = container.dailyRecordRepository.getByDate(LocalDate.now())
+        val logicalToday = LogicalClock.logicalDate(LocalDateTime.now(), prefs.dayCutoffHour)
+        val todayRecord = container.dailyRecordRepository.getByDate(logicalToday)
         if (todayRecord?.actualDrinks == null) {
             NotificationHelper.showCheckInReminder(applicationContext)
         }

@@ -4,68 +4,88 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drinktracker.app.data.preferences.UserPreferencesRepository
 import com.drinktracker.app.data.repository.DailyRecordRepository
+import com.drinktracker.app.data.repository.OvernightRecoveryRepository
+import com.drinktracker.app.domain.LogicalClock
+import com.drinktracker.app.domain.RecoveryCohortSummary
+import com.drinktracker.app.domain.RecoveryStatsCalculator
 import com.drinktracker.app.domain.WeekCalculator
 import com.drinktracker.app.domain.WeekSummary
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
 data class WeekPlanUiState(
     val weekOffset: Int = 0,
     val today: LocalDate = LocalDate.now(),
     val weekSummary: WeekSummary? = null,
+    val dryRecoveryBaseline: RecoveryCohortSummary = RecoveryCohortSummary(),
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class WeekPlanViewModel(
     private val dailyRecordRepository: DailyRecordRepository,
+    private val overnightRecoveryRepository: OvernightRecoveryRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
     private val weekOffset = MutableStateFlow(0)
-    private val currentDate = MutableStateFlow(LocalDate.now())
+    private val currentDateTime = MutableStateFlow(LocalDateTime.now())
 
     val uiState: StateFlow<WeekPlanUiState> = combine(
         weekOffset,
-        currentDate,
+        currentDateTime,
         userPreferencesRepository.preferencesFlow,
-    ) { offset, today, prefs ->
-        val currentWeekStart = WeekCalculator.weekStartFor(today, prefs.weekStartDay)
+        dailyRecordRepository.observeAll(),
+        overnightRecoveryRepository.observeAll(),
+    ) { offset, dateTime, prefs, allRecords, allRecoveries ->
+        val logicalToday = LogicalClock.logicalDate(dateTime, prefs.dayCutoffHour)
+        val currentWeekStart = WeekCalculator.weekStartFor(logicalToday, prefs.weekStartDay)
         val targetWeekStart = currentWeekStart.plusWeeks(offset.toLong())
-        Triple(offset, today, targetWeekStart)
-    }.flatMapLatest { (offset, today, weekStart) ->
-        flow {
-            dailyRecordRepository.autoPopulateWeekPlanIfEligible(
-                weekStart = weekStart,
-                today = today,
-            )
-            val weekEnd = WeekCalculator.weekEndFor(weekStart)
-            emitAll(
-                dailyRecordRepository.observeByDateRange(weekStart, weekEnd).map { records ->
-                    val recordsByDate = records.mapNotNull { entity ->
-                        runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { parsed ->
-                            parsed to entity
-                        }
-                    }.toMap()
-                    WeekPlanUiState(
-                        weekOffset = offset,
-                        today = today,
-                        weekSummary = WeekCalculator.summarizeWeek(weekStart, recordsByDate),
-                    )
-                },
-            )
+        val weekEnd = WeekCalculator.weekEndFor(targetWeekStart)
+
+        dailyRecordRepository.autoPopulateWeekPlanIfEligible(
+            weekStart = targetWeekStart,
+            today = logicalToday,
+        )
+
+        val recordsByDate = allRecords.mapNotNull { entity ->
+            runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { parsed ->
+                parsed to entity
+            }
+        }.toMap()
+        val weekRecordsByDate = recordsByDate.filterKeys { date ->
+            !date.isBefore(targetWeekStart) && !date.isAfter(weekEnd)
         }
+        val recoveryByIso = allRecoveries.associateBy { it.date }
+        val recoveryByDate = allRecoveries.mapNotNull { entity ->
+            runCatching { LocalDate.parse(entity.date) }.getOrNull()?.let { parsed ->
+                parsed to entity
+            }
+        }.toMap()
+        val weekRecoveryByDate = recoveryByDate.filterKeys { date ->
+            !date.isBefore(targetWeekStart) && !date.isAfter(weekEnd)
+        }
+        val dryBaseline = RecoveryStatsCalculator.calculate(
+            records = allRecords,
+            recoveryByDate = recoveryByIso,
+        ).dryNights
+
+        WeekPlanUiState(
+            weekOffset = offset,
+            today = logicalToday,
+            weekSummary = WeekCalculator.summarizeWeek(
+                weekStart = targetWeekStart,
+                recordsByDate = weekRecordsByDate,
+                recoveryByDate = weekRecoveryByDate,
+            ),
+            dryRecoveryBaseline = dryBaseline,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -73,9 +93,9 @@ class WeekPlanViewModel(
     )
 
     fun refreshDate() {
-        val now = LocalDate.now()
-        if (currentDate.value != now) {
-            currentDate.value = now
+        val now = LocalDateTime.now()
+        if (currentDateTime.value != now) {
+            currentDateTime.value = now
         }
     }
 
@@ -89,8 +109,9 @@ class WeekPlanViewModel(
 
     fun jumpToWeek(targetWeekStart: LocalDate) {
         viewModelScope.launch {
-            val weekStartDay = userPreferencesRepository.preferencesFlow.first().weekStartDay
-            val currentWeekStart = WeekCalculator.weekStartFor(currentDate.value, weekStartDay)
+            val prefs = userPreferencesRepository.preferencesFlow.first()
+            val logicalToday = LogicalClock.logicalDate(currentDateTime.value, prefs.dayCutoffHour)
+            val currentWeekStart = WeekCalculator.weekStartFor(logicalToday, prefs.weekStartDay)
             weekOffset.value = ChronoUnit.WEEKS.between(currentWeekStart, targetWeekStart).toInt()
         }
     }
@@ -98,6 +119,12 @@ class WeekPlanViewModel(
     fun adjustPlannedDrinks(date: LocalDate, delta: Int) {
         viewModelScope.launch {
             dailyRecordRepository.adjustPlannedDrinks(date, delta)
+        }
+    }
+
+    fun setPlannedDrinks(date: LocalDate, plannedDrinks: Int?) {
+        viewModelScope.launch {
+            dailyRecordRepository.setPlannedDrinks(date, plannedDrinks)
         }
     }
 

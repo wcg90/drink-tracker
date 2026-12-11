@@ -5,6 +5,8 @@
     <string name="notification_channel_description">Daily reminder to log your drinks or dry day</string>
     <string name="notification_checkin_title">Daily Check-In</string>
     <string name="notification_checkin_body">Take a moment to log today\'s drinks or mark a dry day.</string>
+    <string name="notification_action_dry_day">Log Dry Day (0)</string>
+    <string name="notification_action_add_one">+1 Drink</string>
     <string name="widget_name">Drink Counter</string>
-    <string name="widget_description">Shows today\'s drink count and lets you tap to add +1.</string>
+    <string name="widget_description">Shows today\'s drink count with quick +1 logging. Resize wider for plan target and -1 undo.</string>
 </resources>

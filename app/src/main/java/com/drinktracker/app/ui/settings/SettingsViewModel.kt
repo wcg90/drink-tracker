@@ -6,12 +6,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drinktracker.app.data.backup.BackupManager
 import com.drinktracker.app.data.backup.BackupPayload
+import com.drinktracker.app.data.backup.DailyAutoBackupScheduler
 import com.drinktracker.app.data.healthconnect.HealthConnectStatus
 import com.drinktracker.app.data.healthconnect.HealthConnectSyncManager
+import com.drinktracker.app.data.healthconnect.HealthConnectSyncScheduler
 import com.drinktracker.app.data.preferences.UserPreferences
 import com.drinktracker.app.data.preferences.UserPreferencesRepository
 import com.drinktracker.app.data.preferences.WeekStartDay
 import com.drinktracker.app.data.repository.DailyRecordRepository
+import com.drinktracker.app.data.repository.OvernightRecoveryRepository
+import com.drinktracker.app.domain.LogicalClock
 import com.drinktracker.app.notifications.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,8 +25,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 data class BulkSyncUiState(
+    val isSyncing: Boolean = false,
+    val statusMessage: String? = null,
+)
+
+data class RecoverySyncUiState(
+    val available: Boolean = false,
+    val hasAnyPermission: Boolean = false,
+    val hasAllCorePermissions: Boolean = false,
+    val hasBackgroundPermission: Boolean = false,
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
 )
@@ -36,10 +50,14 @@ data class BackupUiState(
 
 class SettingsViewModel(
     private val dailyRecordRepository: DailyRecordRepository,
+    private val overnightRecoveryRepository: OvernightRecoveryRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val reminderScheduler: ReminderScheduler,
     private val healthConnectSyncManager: HealthConnectSyncManager,
+    private val healthConnectSyncScheduler: HealthConnectSyncScheduler,
     private val backupManager: BackupManager,
+    private val dailyAutoBackupScheduler: DailyAutoBackupScheduler,
+    private val onDayCutoffChanged: suspend () -> Unit = {},
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = userPreferencesRepository.preferencesFlow
@@ -52,6 +70,9 @@ class SettingsViewModel(
     private val _healthConnectStatus = MutableStateFlow(healthConnectSyncManager.checkStatus())
     val healthConnectStatus: StateFlow<HealthConnectStatus> = _healthConnectStatus.asStateFlow()
 
+    private val _recoverySyncState = MutableStateFlow(buildRecoveryReadState())
+    val recoverySyncState: StateFlow<RecoverySyncUiState> = _recoverySyncState.asStateFlow()
+
     private val _bulkSyncState = MutableStateFlow(BulkSyncUiState())
     val bulkSyncState: StateFlow<BulkSyncUiState> = _bulkSyncState.asStateFlow()
 
@@ -60,11 +81,36 @@ class SettingsViewModel(
 
     fun refreshHealthConnectStatus() {
         _healthConnectStatus.value = healthConnectSyncManager.checkStatus()
+        _recoverySyncState.value = buildRecoveryReadState(
+            isSyncing = _recoverySyncState.value.isSyncing,
+            statusMessage = _recoverySyncState.value.statusMessage,
+        )
+    }
+
+    private fun buildRecoveryReadState(
+        isSyncing: Boolean = false,
+        statusMessage: String? = null,
+    ): RecoverySyncUiState {
+        return RecoverySyncUiState(
+            available = healthConnectSyncManager.isRecoveryReadAvailable(),
+            hasAnyPermission = healthConnectSyncManager.hasAnyRecoveryReadPermission(),
+            hasAllCorePermissions = healthConnectSyncManager.hasAllCoreRecoveryReadPermissions(),
+            hasBackgroundPermission = healthConnectSyncManager.hasBackgroundRecoveryReadPermission(),
+            isSyncing = isSyncing,
+            statusMessage = statusMessage,
+        )
     }
 
     fun setWeekStartDay(weekStartDay: WeekStartDay) {
         viewModelScope.launch {
             userPreferencesRepository.setWeekStartDay(weekStartDay)
+        }
+    }
+
+    fun setDayCutoffHour(hour: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setDayCutoffHour(hour)
+            runCatching { onDayCutoffChanged() }
         }
     }
 
@@ -97,6 +143,73 @@ class SettingsViewModel(
     fun setHealthConnectSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setHealthConnectSyncEnabled(enabled)
+            if (!enabled) {
+                healthConnectSyncScheduler.cancelPending()
+            }
+        }
+    }
+
+    fun setHealthConnectRecoverySyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setHealthConnectRecoverySyncEnabled(enabled)
+            if (enabled && healthConnectSyncManager.hasAnyRecoveryReadPermission()) {
+                syncRecoveryWindow(daysBack = 14)
+            }
+        }
+    }
+
+    fun syncPastRecovery() {
+        if (_recoverySyncState.value.isSyncing) return
+        viewModelScope.launch {
+            val prefs = userPreferencesRepository.preferencesFlow.first()
+            val logicalToday = LogicalClock.logicalDate(LocalDateTime.now(), prefs.dayCutoffHour)
+            val earliestLogged = dailyRecordRepository.getAll()
+                .mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+                .minOrNull()
+            val defaultStart = logicalToday.minusDays(45)
+            val startDate = if (earliestLogged != null && earliestLogged.isBefore(defaultStart)) {
+                earliestLogged
+            } else {
+                defaultStart
+            }
+            val endDate = logicalToday.minusDays(1)
+            syncRecoveryDates(startDate, endDate)
+        }
+    }
+
+    private suspend fun syncRecoveryWindow(daysBack: Long) {
+        if (_recoverySyncState.value.isSyncing) return
+        val prefs = userPreferencesRepository.preferencesFlow.first()
+        val logicalToday = LogicalClock.logicalDate(LocalDateTime.now(), prefs.dayCutoffHour)
+        syncRecoveryDates(logicalToday.minusDays(daysBack), logicalToday.minusDays(1))
+    }
+
+    private suspend fun syncRecoveryDates(startDate: LocalDate, endDate: LocalDate) {
+        if (!healthConnectSyncManager.hasAnyRecoveryReadPermission()) {
+            _recoverySyncState.value = buildRecoveryReadState(
+                isSyncing = false,
+                statusMessage = "Grant Health Connect read permissions first.",
+            )
+            return
+        }
+        _recoverySyncState.value = buildRecoveryReadState(isSyncing = true, statusMessage = null)
+        runCatching {
+            healthConnectSyncManager.syncRecoveryRange(
+                startDate = startDate,
+                endDate = endDate,
+                recoveryRepository = overnightRecoveryRepository,
+            )
+        }.onSuccess { count ->
+            val nightWord = if (count == 1) "night" else "nights"
+            _recoverySyncState.value = buildRecoveryReadState(
+                isSyncing = false,
+                statusMessage = "Synced $count $nightWord of overnight recovery",
+            )
+        }.onFailure { error ->
+            _recoverySyncState.value = buildRecoveryReadState(
+                isSyncing = false,
+                statusMessage = error.message ?: "Recovery sync failed.",
+            )
         }
     }
 
@@ -125,10 +238,16 @@ class SettingsViewModel(
                     previousActual = null,
                     newActual = record.actualDrinks,
                     updatedAt = record.updatedAt,
+                    replaceExistingDay = true,
                 )
                 if (synced) {
                     syncedCount += 1
+                    healthConnectSyncScheduler.markEntrySynced(parsedDate, record.updatedAt)
                 }
+            }
+
+            if (healthConnectSyncScheduler.getPendingEntries().isEmpty()) {
+                healthConnectSyncScheduler.cancelPending()
             }
 
             val totalCount = records.size
@@ -147,6 +266,122 @@ class SettingsViewModel(
 
     fun defaultBackupFilename(): String {
         return backupManager.defaultBackupFilename()
+    }
+
+    fun defaultAutoBackupFilename(): String {
+        return BackupManager.DEFAULT_AUTO_BACKUP_FILENAME
+    }
+
+    fun onAutoBackupTargetSelected(uri: Uri) {
+        viewModelScope.launch {
+            val persisted = backupManager.persistSafUriPermission(uri)
+            if (!persisted) {
+                _backupState.value = BackupUiState(
+                    isBusy = false,
+                    statusMessage = "Selected provider didn't grant persistent access. Please pick a file in Google Drive.",
+                    isError = true,
+                )
+                return@launch
+            }
+            val displayName = backupManager.resolveDisplayName(uri)
+            userPreferencesRepository.setAutoBackupTarget(uri.toString(), displayName)
+            userPreferencesRepository.setAutoBackupEnabled(true)
+            val prefs = userPreferencesRepository.preferencesFlow.first()
+            dailyAutoBackupScheduler.syncSchedule(
+                enabled = true,
+                hasTargetUri = true,
+                hour = prefs.autoBackupHour,
+                minute = prefs.autoBackupMinute,
+            )
+            runAutoBackupNow()
+        }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoBackupEnabled(enabled)
+            val prefs = userPreferencesRepository.preferencesFlow.first()
+            dailyAutoBackupScheduler.syncSchedule(
+                enabled = enabled,
+                hasTargetUri = !prefs.autoBackupUri.isNullOrBlank(),
+                hour = prefs.autoBackupHour,
+                minute = prefs.autoBackupMinute,
+            )
+        }
+    }
+
+    fun setAutoBackupTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoBackupTime(hour, minute)
+            val prefs = userPreferencesRepository.preferencesFlow.first()
+            dailyAutoBackupScheduler.syncSchedule(
+                enabled = prefs.autoBackupEnabled,
+                hasTargetUri = !prefs.autoBackupUri.isNullOrBlank(),
+                hour = hour,
+                minute = minute,
+            )
+        }
+    }
+
+    fun runAutoBackupNow() {
+        if (_backupState.value.isBusy) return
+        viewModelScope.launch {
+            val prefs = userPreferencesRepository.preferencesFlow.first()
+            val uriString = prefs.autoBackupUri
+            if (uriString.isNullOrBlank()) {
+                _backupState.value = BackupUiState(
+                    isBusy = false,
+                    statusMessage = "Choose a Google Drive backup file first.",
+                    isError = true,
+                )
+                return@launch
+            }
+
+            _backupState.value = BackupUiState(isBusy = true)
+            if (prefs.healthConnectRecoverySyncEnabled &&
+                healthConnectSyncManager.hasAnyRecoveryReadPermission()
+            ) {
+                val logicalToday = LogicalClock.logicalDate(LocalDateTime.now(), prefs.dayCutoffHour)
+                runCatching {
+                    healthConnectSyncManager.syncRecoveryRange(
+                        startDate = logicalToday.minusDays(3),
+                        endDate = logicalToday.minusDays(1),
+                        recoveryRepository = overnightRecoveryRepository,
+                    )
+                }
+            }
+
+            runCatching {
+                backupManager.exportToUri(Uri.parse(uriString))
+            }.onSuccess { count ->
+                userPreferencesRepository.recordAutoBackupResult(
+                    timestamp = System.currentTimeMillis(),
+                    error = null,
+                )
+                val dayWord = if (count == 1) "day" else "days"
+                val targetName = prefs.autoBackupDisplayName ?: "Drive"
+                _backupState.value = BackupUiState(
+                    isBusy = false,
+                    statusMessage = "Backed up $count $dayWord to $targetName",
+                    isError = false,
+                )
+            }.onFailure { error ->
+                val message = if (error is SecurityException) {
+                    "Backup file access expired. Re-select your Drive file."
+                } else {
+                    error.message ?: "Automatic backup failed."
+                }
+                userPreferencesRepository.recordAutoBackupResult(
+                    timestamp = null,
+                    error = message,
+                )
+                _backupState.value = BackupUiState(
+                    isBusy = false,
+                    statusMessage = message,
+                    isError = true,
+                )
+            }
+        }
     }
 
     fun exportBackup(uri: Uri) {
