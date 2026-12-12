@@ -5,6 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.drinktracker.app.data.preferences.UserPreferencesRepository
 import com.drinktracker.app.data.repository.DailyRecordRepository
 import com.drinktracker.app.data.repository.OvernightRecoveryRepository
+import com.drinktracker.app.domain.GeminiAnalysisFormatter
+import com.drinktracker.app.domain.GeminiAnalysisOptions
+import com.drinktracker.app.domain.GeminiAnalysisPreset
+import com.drinktracker.app.domain.GeminiAnalysisRange
+import com.drinktracker.app.domain.GeminiAnalysisSummary
 import com.drinktracker.app.domain.HistoryStats
 import com.drinktracker.app.domain.HistoryStatsCalculator
 import com.drinktracker.app.domain.LogicalClock
@@ -32,6 +37,8 @@ data class HistoryUiState(
     val weekRecoveryByStart: Map<LocalDate, WeekRecoverySummary> = emptyMap(),
     val timelinePoints: List<RecoveryTimelinePoint> = emptyList(),
     val shareableReportText: String = "",
+    val geminiOptions: GeminiAnalysisOptions = GeminiAnalysisOptions(),
+    val geminiSummary: GeminiAnalysisSummary = GeminiAnalysisSummary(),
     val currentYear: Int = LocalDate.now().year,
 )
 
@@ -42,13 +49,15 @@ class HistoryViewModel(
 ) : ViewModel() {
 
     private val currentDateTime = MutableStateFlow(LocalDateTime.now())
+    private val geminiOptions = MutableStateFlow(GeminiAnalysisOptions())
 
     val uiState: StateFlow<HistoryUiState> = combine(
         dailyRecordRepository.observeAll(),
         overnightRecoveryRepository.observeAll(),
         userPreferencesRepository.preferencesFlow,
         currentDateTime,
-    ) { records, recoveries, prefs, dateTime ->
+        geminiOptions,
+    ) { records, recoveries, prefs, dateTime, selectedGeminiOptions ->
         val logicalToday = LogicalClock.logicalDate(dateTime, prefs.dayCutoffHour)
         val completedWeeks = WeekCalculator.buildCompletedWeeks(
             records = records,
@@ -84,6 +93,12 @@ class HistoryViewModel(
             historyStats = stats,
             today = logicalToday,
         )
+        val geminiSummary = GeminiAnalysisFormatter.prepare(
+            records = records,
+            recoveryByDate = recoveryByIso,
+            options = selectedGeminiOptions,
+            today = logicalToday,
+        )
 
         HistoryUiState(
             completedWeeks = completedWeeks,
@@ -93,6 +108,8 @@ class HistoryViewModel(
             weekRecoveryByStart = weekRecoveryByStart,
             timelinePoints = timelinePoints,
             shareableReportText = shareableReportText,
+            geminiOptions = selectedGeminiOptions,
+            geminiSummary = geminiSummary,
             currentYear = logicalToday.year,
         )
     }.stateIn(
@@ -106,5 +123,17 @@ class HistoryViewModel(
         if (currentDateTime.value != now) {
             currentDateTime.value = now
         }
+    }
+
+    fun setGeminiRange(range: GeminiAnalysisRange) {
+        geminiOptions.value = geminiOptions.value.copy(range = range)
+    }
+
+    fun setGeminiPreset(preset: GeminiAnalysisPreset) {
+        geminiOptions.value = geminiOptions.value.copy(preset = preset)
+    }
+
+    fun setGeminiIncludeRecovery(include: Boolean) {
+        geminiOptions.value = geminiOptions.value.copy(includeRecoveryMetrics = include)
     }
 }

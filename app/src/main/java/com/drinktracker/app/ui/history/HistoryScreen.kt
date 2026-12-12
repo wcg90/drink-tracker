@@ -22,15 +22,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -63,6 +67,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.drinktracker.app.domain.GeminiAnalysisOptions
+import com.drinktracker.app.domain.GeminiAnalysisSummary
 import com.drinktracker.app.domain.HistoryStats
 import com.drinktracker.app.domain.RecoveryChartMetric
 import com.drinktracker.app.domain.RecoveryCohortSummary
@@ -73,6 +79,10 @@ import com.drinktracker.app.domain.WeekRecoverySummary
 import com.drinktracker.app.domain.WeekSummary
 import com.drinktracker.app.domain.WeekTargetStatus
 import com.drinktracker.app.domain.WeeklyTrendPoint
+import com.drinktracker.app.ui.share.GeminiAnalysisBottomSheet
+import com.drinktracker.app.ui.share.GeminiPreviewDialog
+import com.drinktracker.app.ui.share.GeminiShareLauncher
+import com.drinktracker.app.ui.share.formatGeminiSummaryLine
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -93,7 +103,10 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var showGeminiSheet by remember { mutableStateOf(false) }
+    var showGeminiPreview by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -141,6 +154,12 @@ fun HistoryScreen(
             HistoryTrendsSummaryCard(
                 stats = state.stats,
                 recentWeeks = state.recentWeeklyTotals,
+                geminiOptions = state.geminiOptions,
+                geminiSummary = state.geminiSummary,
+                onAnalyzeInGemini = {
+                    GeminiShareLauncher.launchOrToast(context, state.geminiSummary)
+                },
+                onCustomizeGemini = { showGeminiSheet = true },
             )
         }
 
@@ -197,12 +216,50 @@ fun HistoryScreen(
             }
         }
     }
+
+    if (showGeminiSheet) {
+        GeminiAnalysisBottomSheet(
+            summary = state.geminiSummary,
+            options = state.geminiOptions,
+            onDismiss = { showGeminiSheet = false },
+            onSelectRange = viewModel::setGeminiRange,
+            onSelectPreset = viewModel::setGeminiPreset,
+            onToggleIncludeRecovery = viewModel::setGeminiIncludeRecovery,
+            onAnalyzeClick = {
+                showGeminiSheet = false
+                GeminiShareLauncher.launchOrToast(context, state.geminiSummary)
+            },
+            onPreviewClick = {
+                showGeminiSheet = false
+                showGeminiPreview = true
+            },
+            onCopyClick = {
+                GeminiShareLauncher.copyOrToast(context, state.geminiSummary)
+            },
+        )
+    }
+
+    if (showGeminiPreview) {
+        GeminiPreviewDialog(
+            summary = state.geminiSummary,
+            onDismiss = { showGeminiPreview = false },
+            onCopyClick = { GeminiShareLauncher.copyOrToast(context, state.geminiSummary) },
+            onOpenInGeminiClick = {
+                showGeminiPreview = false
+                GeminiShareLauncher.launchOrToast(context, state.geminiSummary)
+            },
+        )
+    }
 }
 
 @Composable
 private fun HistoryTrendsSummaryCard(
     stats: HistoryStats,
     recentWeeks: List<WeeklyTrendPoint>,
+    geminiOptions: GeminiAnalysisOptions,
+    geminiSummary: GeminiAnalysisSummary,
+    onAnalyzeInGemini: () -> Unit,
+    onCustomizeGemini: () -> Unit,
 ) {
     val tabularStyle = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
     val labelTabularStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
@@ -409,6 +466,45 @@ private fun HistoryTrendsSummaryCard(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
+
+            HorizontalDivider()
+
+            val geminiContextText = if (geminiSummary.isLoaded && geminiSummary.loggedDaysCount > 0) {
+                "${geminiOptions.range.shortLabel} · ${geminiSummary.effectivePreset.shortLabel} · ${formatGeminiSummaryLine(geminiSummary)}"
+            } else {
+                formatGeminiSummaryLine(geminiSummary)
+            }
+            Text(
+                text = geminiContextText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalButton(
+                    onClick = onAnalyzeInGemini,
+                    enabled = geminiSummary.isLoaded,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Analyze in Gemini", maxLines = 1)
+                }
+                OutlinedIconButton(onClick = onCustomizeGemini) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = "Customize Gemini analysis",
+                    )
                 }
             }
         }

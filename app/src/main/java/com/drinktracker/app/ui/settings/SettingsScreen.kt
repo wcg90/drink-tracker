@@ -56,8 +56,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drinktracker.app.data.healthconnect.HealthConnectStatus
 import com.drinktracker.app.data.healthconnect.HealthConnectSyncManager
 import com.drinktracker.app.data.preferences.WeekStartDay
+import com.drinktracker.app.domain.GeminiAnalysisOptions
+import com.drinktracker.app.domain.GeminiAnalysisPreset
+import com.drinktracker.app.domain.GeminiAnalysisRange
+import com.drinktracker.app.domain.GeminiAnalysisSummary
 import com.drinktracker.app.domain.LogicalClock
 import com.drinktracker.app.notifications.NotificationHelper
+import com.drinktracker.app.ui.share.GeminiAnalysisControls
+import com.drinktracker.app.ui.share.GeminiPreviewDialog
+import com.drinktracker.app.ui.share.GeminiShareLauncher
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -125,6 +132,8 @@ fun SettingsScreen(
     val recoverySyncState by viewModel.recoverySyncState.collectAsStateWithLifecycle()
     val bulkSyncState by viewModel.bulkSyncState.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+    val geminiOptions by viewModel.geminiAnalysisOptions.collectAsStateWithLifecycle()
+    val geminiSummary by viewModel.geminiAnalysisSummary.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -133,12 +142,14 @@ fun SettingsScreen(
     }
     var showTimePicker by remember { mutableStateOf(false) }
     var showAutoBackupTimePicker by remember { mutableStateOf(false) }
+    var showGeminiPreview by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasPermission = NotificationHelper.hasNotificationPermission(context)
                 viewModel.refreshHealthConnectStatus()
+                viewModel.refreshDate()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -446,6 +457,17 @@ fun SettingsScreen(
             },
         )
 
+        AiInsightsCard(
+            summary = geminiSummary,
+            options = geminiOptions,
+            onSelectRange = viewModel::setGeminiRange,
+            onSelectPreset = viewModel::setGeminiPreset,
+            onToggleIncludeRecovery = viewModel::setGeminiIncludeRecovery,
+            onAnalyzeClick = { GeminiShareLauncher.launchOrToast(context, geminiSummary) },
+            onPreviewClick = { showGeminiPreview = true },
+            onCopyClick = { GeminiShareLauncher.copyOrToast(context, geminiSummary) },
+        )
+
         BackupRestoreCard(
             backupState = backupState,
             autoBackupEnabled = prefs.autoBackupEnabled,
@@ -478,6 +500,18 @@ fun SettingsScreen(
             },
             onAutoBackupTimeClick = { showAutoBackupTimePicker = true },
             onRunAutoBackupNow = { viewModel.runAutoBackupNow() },
+        )
+    }
+
+    if (showGeminiPreview) {
+        GeminiPreviewDialog(
+            summary = geminiSummary,
+            onDismiss = { showGeminiPreview = false },
+            onCopyClick = { GeminiShareLauncher.copyOrToast(context, geminiSummary) },
+            onOpenInGeminiClick = {
+                showGeminiPreview = false
+                GeminiShareLauncher.launchOrToast(context, geminiSummary)
+            },
         )
     }
 
@@ -834,6 +868,52 @@ private fun HealthConnectCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AiInsightsCard(
+    summary: GeminiAnalysisSummary,
+    options: GeminiAnalysisOptions,
+    onSelectRange: (GeminiAnalysisRange) -> Unit,
+    onSelectPreset: (GeminiAnalysisPreset) -> Unit,
+    onToggleIncludeRecovery: (Boolean) -> Unit,
+    onAnalyzeClick: () -> Unit,
+    onPreviewClick: () -> Unit,
+    onCopyClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "AI Insights (Gemini)",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = "Send a compact CSV of your drink log to Gemini for pattern, plan, and recovery insights.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            GeminiAnalysisControls(
+                summary = summary,
+                options = options,
+                onSelectRange = onSelectRange,
+                onSelectPreset = onSelectPreset,
+                onToggleIncludeRecovery = onToggleIncludeRecovery,
+                onAnalyzeClick = onAnalyzeClick,
+                onPreviewClick = onPreviewClick,
+                onCopyClick = onCopyClick,
+            )
         }
     }
 }

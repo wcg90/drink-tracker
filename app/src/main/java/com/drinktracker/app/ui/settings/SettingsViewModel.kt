@@ -15,12 +15,18 @@ import com.drinktracker.app.data.preferences.UserPreferencesRepository
 import com.drinktracker.app.data.preferences.WeekStartDay
 import com.drinktracker.app.data.repository.DailyRecordRepository
 import com.drinktracker.app.data.repository.OvernightRecoveryRepository
+import com.drinktracker.app.domain.GeminiAnalysisFormatter
+import com.drinktracker.app.domain.GeminiAnalysisOptions
+import com.drinktracker.app.domain.GeminiAnalysisPreset
+import com.drinktracker.app.domain.GeminiAnalysisRange
+import com.drinktracker.app.domain.GeminiAnalysisSummary
 import com.drinktracker.app.domain.LogicalClock
 import com.drinktracker.app.notifications.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,6 +84,53 @@ class SettingsViewModel(
 
     private val _backupState = MutableStateFlow(BackupUiState())
     val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
+
+    private val currentDateTime = MutableStateFlow(LocalDateTime.now())
+
+    private val _geminiAnalysisOptions = MutableStateFlow(GeminiAnalysisOptions())
+    val geminiAnalysisOptions: StateFlow<GeminiAnalysisOptions> = _geminiAnalysisOptions.asStateFlow()
+
+    val geminiAnalysisSummary: StateFlow<GeminiAnalysisSummary> = combine(
+        dailyRecordRepository.observeAll(),
+        overnightRecoveryRepository.observeAll(),
+        userPreferencesRepository.preferencesFlow,
+        currentDateTime,
+        _geminiAnalysisOptions,
+    ) { records, recoveries, prefs, dateTime, options ->
+        val logicalToday = LogicalClock.logicalDate(dateTime, prefs.dayCutoffHour)
+        val recoveryByDate = recoveries.associateBy { it.date }
+        GeminiAnalysisFormatter.prepare(
+            records = records,
+            recoveryByDate = recoveryByDate,
+            options = options,
+            today = logicalToday,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = GeminiAnalysisSummary(),
+    )
+
+    fun refreshDate() {
+        val now = LocalDateTime.now()
+        if (currentDateTime.value != now) {
+            currentDateTime.value = now
+        }
+    }
+
+    fun setGeminiRange(range: GeminiAnalysisRange) {
+        _geminiAnalysisOptions.value = _geminiAnalysisOptions.value.copy(range = range)
+    }
+
+    fun setGeminiPreset(preset: GeminiAnalysisPreset) {
+        _geminiAnalysisOptions.value = _geminiAnalysisOptions.value.copy(preset = preset)
+    }
+
+    fun setGeminiIncludeRecovery(include: Boolean) {
+        _geminiAnalysisOptions.value = _geminiAnalysisOptions.value.copy(
+            includeRecoveryMetrics = include,
+        )
+    }
 
     fun refreshHealthConnectStatus() {
         _healthConnectStatus.value = healthConnectSyncManager.checkStatus()
