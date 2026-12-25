@@ -15,7 +15,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.drinktracker.app"
+        applicationId = "com.wcg90.drinktracker"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
