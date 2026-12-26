@@ -66,5 +66,6 @@ class RecoveryReportFormatterTest {
         assertTrue(report.contains("Drinking nights (1): 4.4h sleep · 85 bpm HR · 12 ms HRV [+14 bpm HR, -5 ms HRV vs dry]"))
         assertTrue(report.contains("- Dry (0) (2):"))
         assertTrue(report.contains("- 10+ drinks (1):"))
+        assertTrue(report.contains("Consecutive Drinking Nights:"))
     }
 }

@@ -16,6 +16,22 @@ object RecoveryReportFormatter {
         historyStats: HistoryStats,
         today: LocalDate,
     ): String {
+        return formatSummary(
+            timeline = timeline,
+            stats = stats,
+            historyStats = historyStats,
+            today = today,
+            windowLabel = "30-Day",
+        )
+    }
+
+    fun formatSummary(
+        timeline: List<RecoveryTimelinePoint>,
+        stats: RecoverySummaryStats,
+        historyStats: HistoryStats,
+        today: LocalDate,
+        windowLabel: String = "30-Day",
+    ): String {
         val startDate = timeline.firstOrNull()?.date ?: today.minusDays(29)
         val endDate = timeline.lastOrNull()?.date ?: today
         val loggedPoints = timeline.filter { it.actualDrinks != null }
@@ -32,10 +48,10 @@ object RecoveryReportFormatter {
 
         val sb = StringBuilder()
         sb.appendLine(
-            "Drink Tracker · 30-Day Recovery Summary (${startDate.format(rangeStartFormatter)} – ${endDate.format(rangeEndFormatter)})",
+            "Drink Tracker · $windowLabel Recovery Summary (${startDate.format(rangeStartFormatter)} – ${endDate.format(rangeEndFormatter)})",
         )
         sb.appendLine()
-        sb.appendLine("Drinking (30-day window):")
+        sb.appendLine("Drinking (${windowLabel.lowercase(Locale.US)} window):")
         sb.appendLine("- Total drinks: $totalDrinks across ${loggedPoints.size} logged days")
         sb.appendLine("- Dry days: $dryDays$dryPctText | Drinking days: $drinkingDays | 10+ drink nights: $blowoutNights")
         sb.appendLine("- Dry streak: ${historyStats.currentDryStreak}d current (best ${historyStats.longestDryStreak}d)")
@@ -48,7 +64,8 @@ object RecoveryReportFormatter {
                 append("- Drinking nights (${stats.drinkingNights.nightsCount}): ${formatCohort(stats.drinkingNights)}")
                 val hrDelta = deltaText(stats.drinkingNights.avgSleepingHrBpm, stats.dryNights.avgSleepingHrBpm, " bpm HR")
                 val hrvDelta = deltaText(stats.drinkingNights.avgHrvMs, stats.dryNights.avgHrvMs, " ms HRV")
-                val deltas = listOfNotNull(hrDelta, hrvDelta)
+                val remDelta = deltaText(stats.drinkingNights.avgRemSleepPct, stats.dryNights.avgRemSleepPct, "% REM")
+                val deltas = listOfNotNull(hrDelta, hrvDelta, remDelta)
                 if (deltas.isNotEmpty()) {
                     append(" [${deltas.joinToString(", ")} vs dry]")
                 }
@@ -62,6 +79,14 @@ object RecoveryReportFormatter {
                     sb.appendLine("- ${tier.label} (${tier.summary.nightsCount}): ${formatCohort(tier.summary)}")
                 }
             }
+
+            if (stats.consecutiveStats.consecutiveDrinkingBuckets.isNotEmpty()) {
+                sb.appendLine()
+                sb.appendLine("Consecutive Drinking Nights:")
+                stats.consecutiveStats.consecutiveDrinkingBuckets.forEach { bucket ->
+                    sb.appendLine("- ${bucket.label} (${bucket.summary.nightsCount}): ${formatCohort(bucket.summary)}")
+                }
+            }
         }
 
         return sb.toString().trimEnd()
@@ -70,7 +95,10 @@ object RecoveryReportFormatter {
     private fun formatCohort(cohort: RecoveryCohortSummary): String {
         val parts = buildList {
             cohort.avgSleepHours?.let { add(String.format(Locale.US, "%.1fh sleep", it)) }
+            cohort.avgRemSleepPct?.let { add("${it.roundToInt()}% REM") }
+            cohort.avgDeepSleepPct?.let { add("${it.roundToInt()}% deep") }
             cohort.avgSleepingHrBpm?.let { add("${it.roundToInt()} bpm HR") }
+            cohort.avgRestingHrBpm?.let { add("${it.roundToInt()} bpm RHR") }
             cohort.avgHrvMs?.let { add("${it.roundToInt()} ms HRV") }
         }
         return parts.joinToString(" · ").ifEmpty { "—" }

@@ -55,9 +55,15 @@ class GeminiAnalysisFormatterTest {
             "2026-12-11" to OvernightRecoveryEntity(
                 date = "2026-12-11",
                 sleepDurationMinutes = 405,
+                deepSleepMinutes = 65,
+                remSleepMinutes = 90,
+                sleepSegments = 2,
                 sleepingHrAvgBpm = 64.26,
+                sleepingHrP10Bpm = 59.14,
+                sleepingHrMinBpm = 54,
                 restingHeartRateBpm = 58,
                 hrvRmssdMs = 42.14,
+                respiratoryRateBpm = 14.26,
                 syncedAt = 100L,
             ),
             // Out-of-range recovery should not be counted
@@ -78,10 +84,12 @@ class GeminiAnalysisFormatterTest {
         val expectedPayload = GeminiAnalysisFormatter.OVERVIEW_PROMPT + "\n" +
             GeminiAnalysisFormatter.DRY_DAY_CLARIFICATION +
             " Where plannedDrinks is present, also compare actual vs. planned drinks.\n" +
-            "Also note how drinking volume correlates with sleepDurationMinutes, sleepingHrAvgBpm, restingHeartRateBpm, and hrvRmssdMs.\n\n" +
-            "date,dayOfWeek,plannedDrinks,actualDrinks,sleepDurationMinutes,sleepingHrAvgBpm,restingHeartRateBpm,hrvRmssdMs\n" +
-            "2026-12-10,Thu,0,0,,,,\n" +
-            "2026-12-11,Fri,2,3,405,64.3,58,42.1"
+            "Also note how drinking volume correlates with sleepDurationMinutes, deepSleepMinutes, " +
+            "remSleepMinutes, sleepSegments, sleepingHrAvgBpm, sleepingHrP10Bpm, sleepingHrMinBpm, " +
+            "restingHeartRateBpm, hrvRmssdMs, and respiratoryRateBpm.\n\n" +
+            "date,dayOfWeek,plannedDrinks,actualDrinks,${GeminiAnalysisFormatter.RECOVERY_CSV_HEADER}\n" +
+            "2026-12-10,Thu,0,0,,,,,,,,,,\n" +
+            "2026-12-11,Fri,2,3,405,65,90,2,64.3,59.1,54,58,42.1,14.3"
 
         assertEquals(2, summary.loggedDaysCount)
         assertEquals(1, summary.recoveryNightsAvailable)

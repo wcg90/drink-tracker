@@ -36,6 +36,7 @@ class TodayViewModel(
     private val overnightRecoveryRepository: OvernightRecoveryRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val healthConnectSyncManager: HealthConnectSyncManager,
+    private val onWidgetStateInvalidated: suspend () -> Unit = {},
 ) : ViewModel() {
 
     private val currentDateTime = MutableStateFlow(LocalDateTime.now())
@@ -81,6 +82,7 @@ class TodayViewModel(
             yesterdayRecord = recordsByDate[yesterday],
             yesterdayRecovery = recoveryByDate[yesterday],
             dryBaseline = dryBaseline,
+            recordsByDate = recordsByDate,
         )
 
         TodayUiState(
@@ -110,10 +112,13 @@ class TodayViewModel(
         viewModelScope.launch {
             val cutoffHour = userPreferencesRepository.preferencesFlow.first().dayCutoffHour
             val logicalToday = LogicalClock.logicalDate(LocalDateTime.now(), cutoffHour)
-            healthConnectSyncManager.syncRecentRecoveryIfStale(
+            val synced = healthConnectSyncManager.syncRecentRecoveryIfStale(
                 recoveryRepository = overnightRecoveryRepository,
                 logicalToday = logicalToday,
             )
+            if (synced) {
+                runCatching { onWidgetStateInvalidated() }
+            }
         }
     }
 

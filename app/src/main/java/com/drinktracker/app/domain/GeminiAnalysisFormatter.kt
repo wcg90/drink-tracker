@@ -30,7 +30,7 @@ enum class GeminiAnalysisPreset(
     ),
     RECOVERY_IMPACT(
         shortLabel = "Recovery",
-        description = "How drinking volume correlates with sleep duration, sleeping HR, and HRV.",
+        description = "How drinking volume correlates with sleep stages, sleeping HR, RHR, HRV, and respiratory rate.",
     ),
 }
 
@@ -54,6 +54,11 @@ data class GeminiAnalysisSummary(
 
 object GeminiAnalysisFormatter {
 
+    const val RECOVERY_CSV_HEADER =
+        "sleepDurationMinutes,deepSleepMinutes,remSleepMinutes,sleepSegments," +
+            "sleepingHrAvgBpm,sleepingHrP10Bpm,sleepingHrMinBpm," +
+            "restingHeartRateBpm,hrvRmssdMs,respiratoryRateBpm"
+
     const val OVERVIEW_PROMPT =
         "Analyze my drink log below. Summarize my weekly average standard drinks, " +
             "identify weekday vs. weekend patterns, highlight my longest dry streaks, " +
@@ -66,9 +71,11 @@ object GeminiAnalysisFormatter {
 
     const val RECOVERY_IMPACT_PROMPT =
         "Analyze how alcohol intake affects my overnight recovery in the drink log below. " +
-            "Compare dry nights (actualDrinks=0) against light, moderate, and heavy drinking nights across " +
-            "sleepDurationMinutes, sleepingHrAvgBpm, restingHeartRateBpm, and hrvRmssdMs, " +
-            "and identify any drink-count threshold where sleep or HRV degrades noticeably."
+            "Compare dry nights (actualDrinks=0) against 1-2, 3-5, 6-9, and 10+ drinking nights across " +
+            "sleepDurationMinutes, deepSleepMinutes, remSleepMinutes, sleepSegments, " +
+            "sleepingHrAvgBpm, sleepingHrP10Bpm, sleepingHrMinBpm, restingHeartRateBpm, " +
+            "hrvRmssdMs, and respiratoryRateBpm. Also look for consecutive drinking night compounding " +
+            "and identify any drink-count threshold where sleep stages, HR, or HRV degrade noticeably."
 
     const val DRY_DAY_CLARIFICATION =
         "Note: Only rows with actualDrinks=0 are logged dry days; omitted dates are unlogged."
@@ -128,7 +135,7 @@ object GeminiAnalysisFormatter {
         val sb = StringBuilder(prompt)
         sb.append("date,dayOfWeek,plannedDrinks,actualDrinks")
         if (shouldIncludeRecovery) {
-            sb.append(",sleepDurationMinutes,sleepingHrAvgBpm,restingHeartRateBpm,hrvRmssdMs")
+            sb.append(',').append(RECOVERY_CSV_HEADER)
         }
 
         for ((parsedDate, record) in filteredRecords) {
@@ -149,11 +156,23 @@ object GeminiAnalysisFormatter {
                 sb.append(',')
                     .append(recovery?.sleepDurationMinutes?.toString().orEmpty())
                     .append(',')
+                    .append(recovery?.deepSleepMinutes?.toString().orEmpty())
+                    .append(',')
+                    .append(recovery?.remSleepMinutes?.toString().orEmpty())
+                    .append(',')
+                    .append(recovery?.sleepSegments?.toString().orEmpty())
+                    .append(',')
                     .append(recovery?.sleepingHrAvgBpm?.let { formatOneDecimal(it) }.orEmpty())
+                    .append(',')
+                    .append(recovery?.sleepingHrP10Bpm?.let { formatOneDecimal(it) }.orEmpty())
+                    .append(',')
+                    .append(recovery?.sleepingHrMinBpm?.toString().orEmpty())
                     .append(',')
                     .append(recovery?.restingHeartRateBpm?.toString().orEmpty())
                     .append(',')
                     .append(recovery?.hrvRmssdMs?.let { formatOneDecimal(it) }.orEmpty())
+                    .append(',')
+                    .append(recovery?.respiratoryRateBpm?.let { formatOneDecimal(it) }.orEmpty())
             }
         }
 
@@ -204,7 +223,11 @@ object GeminiAnalysisFormatter {
                     append(" Where plannedDrinks is present, also compare actual vs. planned drinks.")
                 }
                 if (includeRecovery) {
-                    append("\nAlso note how drinking volume correlates with sleepDurationMinutes, sleepingHrAvgBpm, restingHeartRateBpm, and hrvRmssdMs.")
+                    append(
+                        "\nAlso note how drinking volume correlates with sleepDurationMinutes, deepSleepMinutes, " +
+                            "remSleepMinutes, sleepSegments, sleepingHrAvgBpm, sleepingHrP10Bpm, sleepingHrMinBpm, " +
+                            "restingHeartRateBpm, hrvRmssdMs, and respiratoryRateBpm.",
+                    )
                 }
             }
             GeminiAnalysisPreset.PLAN_COACHING -> {
@@ -212,7 +235,7 @@ object GeminiAnalysisFormatter {
                 append('\n')
                 append(DRY_DAY_CLARIFICATION)
                 if (includeRecovery) {
-                    append("\nAlso note any sleep or HRV patterns tied to staying on vs. going over plan.")
+                    append("\nAlso note any sleep stage, HR, or HRV patterns tied to staying on vs. going over plan.")
                 }
             }
             GeminiAnalysisPreset.RECOVERY_IMPACT -> {
@@ -226,9 +249,15 @@ object GeminiAnalysisFormatter {
 
     private fun OvernightRecoveryEntity.hasAnyAnalysisMetric(): Boolean {
         return sleepDurationMinutes != null ||
+            deepSleepMinutes != null ||
+            remSleepMinutes != null ||
+            sleepSegments != null ||
             sleepingHrAvgBpm != null ||
+            sleepingHrP10Bpm != null ||
+            sleepingHrMinBpm != null ||
             restingHeartRateBpm != null ||
-            hrvRmssdMs != null
+            hrvRmssdMs != null ||
+            respiratoryRateBpm != null
     }
 
     private fun formatOneDecimal(value: Double): String {

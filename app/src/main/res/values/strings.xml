@@ -8,5 +8,5 @@
     <string name="notification_action_dry_day">Log Dry Day (0)</string>
     <string name="notification_action_add_one">+1 Drink</string>
     <string name="widget_name">Drink Counter</string>
-    <string name="widget_description">Shows today\'s drink count with quick +1 logging. Resize wider for plan target and -1 undo.</string>
+    <string name="widget_description">Shows today\'s drink count with quick +1 logging. Resize wider or taller for Dry Day, -1 undo, weekly progress, and last night\'s recovery.</string>
 </resources>

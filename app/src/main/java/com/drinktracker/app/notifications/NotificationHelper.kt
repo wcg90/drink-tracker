@@ -48,7 +48,11 @@ object NotificationHelper {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
-    fun showCheckInReminder(context: Context) {
+    fun showCheckInReminder(
+        context: Context,
+        title: String = context.getString(R.string.notification_checkin_title),
+        body: String = context.getString(R.string.notification_checkin_body),
+    ) {
         if (!hasNotificationPermission(context)) return
         createNotificationChannel(context)
 
@@ -84,8 +88,9 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.notification_checkin_title))
-            .setContentText(context.getString(R.string.notification_checkin_body))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)

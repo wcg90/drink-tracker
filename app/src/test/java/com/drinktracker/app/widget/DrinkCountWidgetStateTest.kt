@@ -87,4 +87,73 @@ class DrinkCountWidgetStateTest {
             DrinkCountWidgetUpdater.calculateDelayUntilNextMidnightMillis(rightBeforeMidnight),
         )
     }
+
+    @Test
+    fun `shouldShowDryButton is true only when today is unlogged`() {
+        assertTrue(DrinkCountWidgetState.shouldShowDryButton(null))
+        assertFalse(DrinkCountWidgetState.shouldShowDryButton(0))
+        assertFalse(DrinkCountWidgetState.shouldShowDryButton(2))
+    }
+
+    @Test
+    fun `weekly text and progress fraction helpers format accurately`() {
+        assertEquals("4 / 6 wk", DrinkCountWidgetState.formatWeeklyDrinksText(4, 6, plannedDaysCount = 5))
+        assertEquals("4 wk", DrinkCountWidgetState.formatWeeklyDrinksText(4, 0, plannedDaysCount = 0))
+
+        assertEquals("3/4 dry · 5d streak", DrinkCountWidgetState.formatWeeklyDryText(3, 4, plannedDaysCount = 7, dryStreak = 5))
+        assertEquals("3 dry", DrinkCountWidgetState.formatWeeklyDryText(3, 0, plannedDaysCount = 0, dryStreak = 1))
+
+        assertEquals(0.5f, DrinkCountWidgetState.weeklyProgressFraction(3, 6), 0.001f)
+        assertEquals(1f, DrinkCountWidgetState.weeklyProgressFraction(8, 6), 0.001f)
+        assertEquals(1f, DrinkCountWidgetState.weeklyProgressFraction(2, 0), 0.001f)
+        assertEquals(0f, DrinkCountWidgetState.weeklyProgressFraction(0, 0), 0.001f)
+    }
+
+    @Test
+    fun `formatLastNightBadge includes warning, sleep duration, and HR delta when present`() {
+        assertEquals(
+            "Drank yday · 5h 30m · +6 bpm",
+            DrinkCountWidgetState.formatLastNightBadge(
+                sleepMinutes = 330,
+                hrDeltaBpm = 6,
+                isBackToBack = true,
+                isHighStrain = false,
+            ),
+        )
+        assertEquals(
+            "High strain · 6h 0m · +9 bpm",
+            DrinkCountWidgetState.formatLastNightBadge(
+                sleepMinutes = 360,
+                hrDeltaBpm = 9,
+                isBackToBack = false,
+                isHighStrain = true,
+            ),
+        )
+        assertEquals(
+            "7h 15m · -2 bpm",
+            DrinkCountWidgetState.formatLastNightBadge(
+                sleepMinutes = 435,
+                hrDeltaBpm = -2,
+                isBackToBack = false,
+                isHighStrain = false,
+            ),
+        )
+        assertNull(
+            DrinkCountWidgetState.formatLastNightBadge(
+                sleepMinutes = null,
+                hrDeltaBpm = null,
+                isBackToBack = false,
+                isHighStrain = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `resolveBooleanIfSameDay returns true only for matching date`() {
+        val today = LocalDate.of(2026, 12, 10)
+        assertTrue(DrinkCountWidgetState.resolveBooleanIfSameDay(today.toString(), true, today))
+        assertFalse(DrinkCountWidgetState.resolveBooleanIfSameDay(today.toString(), false, today))
+        assertFalse(DrinkCountWidgetState.resolveBooleanIfSameDay(today.minusDays(1).toString(), true, today))
+        assertFalse(DrinkCountWidgetState.resolveBooleanIfSameDay(null, true, today))
+    }
 }

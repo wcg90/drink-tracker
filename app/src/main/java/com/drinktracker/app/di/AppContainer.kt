@@ -58,11 +58,9 @@ class AppContainer(context: Context) {
         DailyRecordRepository(
             database = database,
             onActualDrinksChanged = { date, previousActual, newActual, updatedAt ->
-                if (date == logicalToday()) {
-                    runCatching { DrinkCountWidgetUpdater.refreshAll(appContext) }
-                    if (newActual != null) {
-                        runCatching { NotificationHelper.cancelCheckInReminder(appContext) }
-                    }
+                runCatching { DrinkCountWidgetUpdater.refreshAll(appContext) }
+                if (date == logicalToday() && newActual != null) {
+                    runCatching { NotificationHelper.cancelCheckInReminder(appContext) }
                 }
                 runCatching {
                     healthConnectSyncScheduler.scheduleDebouncedSync(
@@ -72,10 +70,8 @@ class AppContainer(context: Context) {
                     )
                 }
             },
-            onPlannedDrinksChanged = { date ->
-                if (date == logicalToday()) {
-                    runCatching { DrinkCountWidgetUpdater.refreshAll(appContext) }
-                }
+            onPlannedDrinksChanged = {
+                runCatching { DrinkCountWidgetUpdater.refreshAll(appContext) }
             },
         )
     }
@@ -113,6 +109,9 @@ class AppContainer(context: Context) {
                             overnightRecoveryRepository = overnightRecoveryRepository,
                             userPreferencesRepository = userPreferencesRepository,
                             healthConnectSyncManager = healthConnectSyncManager,
+                            onWidgetStateInvalidated = {
+                                DrinkCountWidgetUpdater.refreshAll(appContext)
+                            },
                         ) as T
                     }
                     modelClass.isAssignableFrom(WeekPlanViewModel::class.java) -> {
@@ -142,6 +141,9 @@ class AppContainer(context: Context) {
                             onDayCutoffChanged = {
                                 DrinkCountWidgetUpdater.refreshAll(appContext)
                                 DrinkCountWidgetUpdater.scheduleNextMidnightRefresh(appContext)
+                            },
+                            onWidgetStateInvalidated = {
+                                DrinkCountWidgetUpdater.refreshAll(appContext)
                             },
                         ) as T
                     }

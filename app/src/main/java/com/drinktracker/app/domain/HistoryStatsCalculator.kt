@@ -1,6 +1,8 @@
 package com.drinktracker.app.domain
 
 import com.drinktracker.app.data.local.DailyRecordEntity
+import com.drinktracker.app.data.preferences.WeekStartDay
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -9,13 +11,50 @@ object HistoryStatsCalculator {
     private const val ROLLING_WEEK_WINDOW = 4
     const val DEFAULT_RECENT_WEEKS_LIMIT = 8
 
+    fun maxRecentWeeksFor(timeframe: HistoryTimeframe): Int = when (timeframe) {
+        HistoryTimeframe.DAYS_30 -> 5
+        HistoryTimeframe.DAYS_90 -> 13
+        HistoryTimeframe.ALL_TIME -> 20
+    }
+
+    fun startDateFor(today: LocalDate, timeframe: HistoryTimeframe): LocalDate? {
+        return timeframe.days?.let { today.minusDays(it - 1) }
+    }
+
+    fun filterRecordsByTimeframe(
+        records: List<DailyRecordEntity>,
+        today: LocalDate,
+        timeframe: HistoryTimeframe,
+    ): List<DailyRecordEntity> {
+        val startDate = startDateFor(today, timeframe) ?: return records.filter { entity ->
+            val parsedDate = runCatching { LocalDate.parse(entity.date) }.getOrNull()
+                ?: return@filter false
+            !parsedDate.isAfter(today)
+        }
+        return records.filter { entity ->
+            val parsedDate = runCatching { LocalDate.parse(entity.date) }.getOrNull()
+                ?: return@filter false
+            !parsedDate.isBefore(startDate) && !parsedDate.isAfter(today)
+        }
+    }
+
+    fun filterWeeksByTimeframe(
+        completedWeeks: List<WeekSummary>,
+        today: LocalDate,
+        timeframe: HistoryTimeframe,
+    ): List<WeekSummary> {
+        val startDate = startDateFor(today, timeframe) ?: return completedWeeks
+        return completedWeeks.filter { week -> !week.weekEnd.isBefore(startDate) }
+    }
+
     fun calculate(
         records: List<DailyRecordEntity>,
         completedWeeks: List<WeekSummary>,
         today: LocalDate,
         maxRecentWeeks: Int = DEFAULT_RECENT_WEEKS_LIMIT,
+        timeframe: HistoryTimeframe = HistoryTimeframe.ALL_TIME,
     ): HistoryStats {
-        val actualByDate = records.mapNotNull { entity ->
+        val allActualByDate = records.mapNotNull { entity ->
             val actual = entity.actualDrinks ?: return@mapNotNull null
             val parsedDate = runCatching { LocalDate.parse(entity.date) }.getOrNull()
                 ?: return@mapNotNull null
@@ -25,12 +64,25 @@ object HistoryStatsCalculator {
             parsedDate to actual
         }.toMap()
 
-        val totalDryDays = actualByDate.count { (_, actual) -> actual == 0 }
-        val totalDrinkingDays = actualByDate.count { (_, actual) -> actual > 0 }
-        val currentDryStreak = calculateCurrentDryStreak(actualByDate, today)
-        val longestDryStreak = calculateLongestDryStreak(actualByDate)
+        val startDate = startDateFor(today, timeframe)
+        val scopedActualByDate = if (startDate != null) {
+            allActualByDate.filterKeys { date -> !date.isBefore(startDate) }
+        } else {
+            allActualByDate
+        }
+        val scopedWeeks = if (startDate != null) {
+            completedWeeks.filter { week -> !week.weekEnd.isBefore(startDate) }
+        } else {
+            completedWeeks
+        }
 
-        val sortedWeeksDesc = completedWeeks.sortedByDescending { it.weekStart }
+        val totalDryDays = scopedActualByDate.count { (_, actual) -> actual == 0 }
+        val totalDrinkingDays = scopedActualByDate.count { (_, actual) -> actual > 0 }
+        // Streaks always use the full history up to today so they aren't artificially truncated.
+        val currentDryStreak = calculateCurrentDryStreak(allActualByDate, today)
+        val longestDryStreak = calculateLongestDryStreak(allActualByDate)
+
+        val sortedWeeksDesc = scopedWeeks.sortedByDescending { it.weekStart }
 
         val recentLoggedWeeks = sortedWeeksDesc
             .filter { it.loggedDaysCount > 0 }
@@ -97,6 +149,47 @@ object HistoryStatsCalculator {
             plannedWeeksTotal = plannedWeeksTotal,
             recentWeeklyTotals = recentWeeklyTotals,
         )
+    }
+
+    fun calculateDayOfWeekStats(
+        records: List<DailyRecordEntity>,
+        today: LocalDate,
+        timeframe: HistoryTimeframe,
+        weekStartDay: WeekStartDay,
+    ): List<DayOfWeekStat> {
+        val scopedRecords = filterRecordsByTimeframe(records, today, timeframe)
+        val byDayOfWeek = mutableMapOf<DayOfWeek, MutableList<DailyRecordEntity>>()
+        for (entity in scopedRecords) {
+            if (entity.actualDrinks == null) continue
+            val parsedDate = runCatching { LocalDate.parse(entity.date) }.getOrNull() ?: continue
+            byDayOfWeek.getOrPut(parsedDate.dayOfWeek) { mutableListOf() }.add(entity)
+        }
+
+        val orderedDays = (0L..6L).map { offset ->
+            weekStartDay.dayOfWeek.plus(offset)
+        }
+
+        return orderedDays.map { day ->
+            val matching = byDayOfWeek[day].orEmpty()
+            val loggedDays = matching.size
+            val dryDays = matching.count { it.actualDrinks == 0 }
+            val avgDrinks = if (loggedDays > 0) {
+                matching.sumOf { it.actualDrinks ?: 0 }.toDouble() / loggedDays
+            } else {
+                null
+            }
+            val plannedEntries = matching.filter { it.plannedDrinks != null }
+            val plannedDays = plannedEntries.size
+            val planHitDays = plannedEntries.count { (it.actualDrinks ?: 0) <= (it.plannedDrinks ?: 0) }
+            DayOfWeekStat(
+                dayOfWeek = day,
+                loggedDays = loggedDays,
+                dryDays = dryDays,
+                avgDrinks = avgDrinks,
+                plannedDays = plannedDays,
+                planHitDays = planHitDays,
+            )
+        }
     }
 
     private fun calculateCurrentDryStreak(

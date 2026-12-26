@@ -257,18 +257,50 @@ private fun LastNightRecoveryCard(recovery: LastNightRecoverySummary) {
                 }
             }
 
-            if (recovery.isBackToBackWarning) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Drank yesterday · Back-to-back nights compound heart-rate strain.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+            when {
+                recovery.consecutiveDrinkingNights >= 2 -> {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "${ordinal(recovery.consecutiveDrinkingNights)} drinking night in a row · Back-to-back nights compound heart-rate strain.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                recovery.isBackToBackWarning -> {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Drank yesterday · Back-to-back nights compound heart-rate strain.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                recovery.dryRecoveryDayNumber != null &&
+                    (recovery.sleepingHrDeltaVsDry ?: 0.0) >= RecoveryStatsCalculator.ELEVATED_HR_DELTA_BPM -> {
+                    val delta = (recovery.sleepingHrDeltaVsDry ?: 0.0).roundToInt()
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Recovery day ${recovery.dryRecoveryDayNumber} · Sleeping HR still +$delta bpm vs. dry baseline.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
 
@@ -336,8 +368,50 @@ private fun LastNightRecoveryCard(recovery: LastNightRecoverySummary) {
                     modifier = Modifier.weight(1f),
                 )
             }
+
+            val secondaryParts = buildList {
+                recovery.remSleepMinutes?.let { remMins ->
+                    val pctSuffix = recovery.remSleepPct?.let { " (${it.roundToInt()}%)" }.orEmpty()
+                    add("REM ${formatHoursMinutes(remMins)}$pctSuffix")
+                }
+                recovery.deepSleepMinutes?.let { deepMins ->
+                    val pctSuffix = recovery.deepSleepPct?.let { " (${it.roundToInt()}%)" }.orEmpty()
+                    add("Deep ${formatHoursMinutes(deepMins)}$pctSuffix")
+                }
+                recovery.restingHeartRateBpm?.let { rhr ->
+                    add("RHR $rhr bpm")
+                }
+            }
+            if (secondaryParts.isNotEmpty()) {
+                Text(
+                    text = secondaryParts.joinToString(" · "),
+                    style = tabularSupportStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
+}
+
+private fun formatHoursMinutes(totalMinutes: Int): String {
+    val hours = totalMinutes / 60
+    val mins = totalMinutes % 60
+    return if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
+}
+
+private fun ordinal(number: Int): String {
+    val mod100 = number % 100
+    val suffix = if (mod100 in 11..13) {
+        "th"
+    } else {
+        when (number % 10) {
+            1 -> "st"
+            2 -> "nd"
+            3 -> "rd"
+            else -> "th"
+        }
+    }
+    return "$number$suffix"
 }
 
 @Composable

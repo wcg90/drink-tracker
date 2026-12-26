@@ -265,4 +265,47 @@ class HistoryStatsCalculatorTest {
         assertTrue(week2Point.isOverPlan)
         assertFalse(week2Point.isOverPlannedDrinkingDays)
     }
+
+    @Test
+    fun `calculateDayOfWeekStats respects week start order and timeframe filtering`() {
+        val today = LocalDate.of(2026, 12, 13) // Sunday
+        val records = listOf(
+            // Old Friday (> 30d ago) should be excluded in DAYS_30
+            record(LocalDate.of(2026, 10, 23), planned = 2, actual = 10),
+            // Recent Fridays (Dec 4 = 2, Dec 11 = 6) -> avg 4.0
+            record(LocalDate.of(2026, 12, 4), planned = 3, actual = 2),
+            record(LocalDate.of(2026, 12, 11), planned = 4, actual = 6),
+            // Recent Monday (Dec 7 = 0)
+            record(LocalDate.of(2026, 12, 7), planned = 0, actual = 0),
+        )
+
+        val mondayStart = HistoryStatsCalculator.calculateDayOfWeekStats(
+            records = records,
+            today = today,
+            timeframe = HistoryTimeframe.DAYS_30,
+            weekStartDay = WeekStartDay.MONDAY,
+        )
+        assertEquals(7, mondayStart.size)
+        assertEquals(java.time.DayOfWeek.MONDAY, mondayStart.first().dayOfWeek)
+        assertEquals(100, mondayStart[0].dryPercent)
+        assertEquals(0.0, mondayStart[0].avgDrinks!!, 0.01)
+
+        val friday = mondayStart[4]
+        assertEquals(java.time.DayOfWeek.FRIDAY, friday.dayOfWeek)
+        assertEquals(2, friday.loggedDays)
+        assertEquals(4.0, friday.avgDrinks!!, 0.01)
+        assertEquals(2, friday.plannedDays)
+        assertEquals(1, friday.planHitDays)
+
+        val sundayStart = HistoryStatsCalculator.calculateDayOfWeekStats(
+            records = records,
+            today = today,
+            timeframe = HistoryTimeframe.ALL_TIME,
+            weekStartDay = WeekStartDay.SUNDAY,
+        )
+        assertEquals(java.time.DayOfWeek.SUNDAY, sundayStart.first().dayOfWeek)
+        val allTimeFriday = sundayStart[5]
+        assertEquals(3, allTimeFriday.loggedDays)
+        assertEquals(6.0, allTimeFriday.avgDrinks!!, 0.01)
+    }
 }

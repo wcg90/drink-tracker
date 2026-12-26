@@ -64,6 +64,7 @@ class SettingsViewModel(
     private val backupManager: BackupManager,
     private val dailyAutoBackupScheduler: DailyAutoBackupScheduler,
     private val onDayCutoffChanged: suspend () -> Unit = {},
+    private val onWidgetStateInvalidated: suspend () -> Unit = {},
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = userPreferencesRepository.preferencesFlow
@@ -157,6 +158,7 @@ class SettingsViewModel(
     fun setWeekStartDay(weekStartDay: WeekStartDay) {
         viewModelScope.launch {
             userPreferencesRepository.setWeekStartDay(weekStartDay)
+            runCatching { onWidgetStateInvalidated() }
         }
     }
 
@@ -253,6 +255,7 @@ class SettingsViewModel(
                 recoveryRepository = overnightRecoveryRepository,
             )
         }.onSuccess { count ->
+            runCatching { onWidgetStateInvalidated() }
             val nightWord = if (count == 1) "night" else "nights"
             _recoverySyncState.value = buildRecoveryReadState(
                 isSyncing = false,
@@ -444,6 +447,7 @@ class SettingsViewModel(
             runCatching {
                 backupManager.exportToUri(uri)
             }.onSuccess { count ->
+                runCatching { onWidgetStateInvalidated() }
                 val dayWord = if (count == 1) "day" else "days"
                 _backupState.value = BackupUiState(
                     isBusy = false,
@@ -493,6 +497,7 @@ class SettingsViewModel(
             runCatching {
                 backupManager.restore(payload)
             }.onSuccess { count ->
+                runCatching { onWidgetStateInvalidated() }
                 val dayWord = if (count == 1) "day" else "days"
                 _backupState.value = BackupUiState(
                     isBusy = false,
