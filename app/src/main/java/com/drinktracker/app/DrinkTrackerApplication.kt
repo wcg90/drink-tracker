@@ -2,6 +2,7 @@ package com.drinktracker.app
 
 import android.app.Application
 import com.drinktracker.app.di.AppContainer
+import com.drinktracker.app.feedback.LocalCrashReporter
 import com.drinktracker.app.notifications.NotificationHelper
 import com.drinktracker.app.widget.DrinkCountWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ class DrinkTrackerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        LocalCrashReporter.install(this)
         container = AppContainer(this)
         NotificationHelper.createNotificationChannel(this)
 

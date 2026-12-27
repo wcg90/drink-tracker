@@ -501,6 +501,21 @@ fun SettingsScreen(
             onAutoBackupTimeClick = { showAutoBackupTimePicker = true },
             onRunAutoBackupNow = { viewModel.runAutoBackupNow() },
         )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            ) {
+                FeedbackSupportContent(showHeaderTitle = true)
+            }
+        }
     }
 
     if (showGeminiPreview) {
