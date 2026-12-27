@@ -1,5 +1,9 @@
 # Drink Tracker
 
+[![Build & Release](https://github.com/wcg90/drink-tracker/actions/workflows/build-apk.yml/badge.svg)](https://github.com/wcg90/drink-tracker/actions/workflows/build-apk.yml)
+[![Latest Release](https://img.shields.io/github/v/release/wcg90/drink-tracker?label=release)](https://github.com/wcg90/drink-tracker/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 Offline-first Android drink and overnight recovery tracker with Health Connect sync, built with Kotlin, Jetpack Compose, and Material 3.
 
 ## Features
