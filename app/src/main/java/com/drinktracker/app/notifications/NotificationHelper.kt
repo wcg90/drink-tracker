@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.drinktracker.app.MainActivity
 import com.drinktracker.app.R
+import java.time.LocalDate
 
 object NotificationHelper {
 
@@ -52,6 +53,7 @@ object NotificationHelper {
         context: Context,
         title: String = context.getString(R.string.notification_checkin_title),
         body: String = context.getString(R.string.notification_checkin_body),
+        targetDate: LocalDate? = null,
     ) {
         if (!hasNotificationPermission(context)) return
         createNotificationChannel(context)
@@ -68,6 +70,9 @@ object NotificationHelper {
 
         val dryDayIntent = Intent(context, CheckInNotificationActionReceiver::class.java).apply {
             action = CheckInNotificationActionReceiver.ACTION_LOG_DRY_DAY
+            targetDate?.let {
+                putExtra(CheckInNotificationActionReceiver.EXTRA_TARGET_DATE, it.toString())
+            }
         }
         val dryDayPendingIntent = PendingIntent.getBroadcast(
             context,
@@ -78,6 +83,9 @@ object NotificationHelper {
 
         val addOneIntent = Intent(context, CheckInNotificationActionReceiver::class.java).apply {
             action = CheckInNotificationActionReceiver.ACTION_ADD_ONE_DRINK
+            targetDate?.let {
+                putExtra(CheckInNotificationActionReceiver.EXTRA_TARGET_DATE, it.toString())
+            }
         }
         val addOnePendingIntent = PendingIntent.getBroadcast(
             context,

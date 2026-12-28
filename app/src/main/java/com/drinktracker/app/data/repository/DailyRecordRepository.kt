@@ -102,6 +102,30 @@ class DailyRecordRepository internal constructor(
         }
     }
 
+    suspend fun markDryDayIfUnlogged(date: LocalDate): Boolean {
+        val isoDate = date.toString()
+        val updated = transactionRunner.run {
+            val existing = dao.getByDate(isoDate)
+            if (existing?.actualDrinks != null) {
+                return@run null
+            }
+            val now = System.currentTimeMillis()
+            val entity = (existing ?: DailyRecordEntity(date = isoDate, updatedAt = now))
+                .copy(actualDrinks = 0, updatedAt = now)
+            dao.upsert(entity)
+            entity
+        } ?: return false
+        runCatching {
+            onActualDrinksChanged(
+                date,
+                null,
+                0,
+                updated.updatedAt,
+            )
+        }
+        return true
+    }
+
     suspend fun adjustPlannedDrinks(date: LocalDate, delta: Int) {
         updateRecordField(date) { existing ->
             val current = existing?.plannedDrinks

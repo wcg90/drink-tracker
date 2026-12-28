@@ -77,6 +77,7 @@ class DailyReminderWorker(
                 context = applicationContext,
                 title = content.title,
                 body = content.body,
+                targetDate = logicalToday,
             )
         }
 

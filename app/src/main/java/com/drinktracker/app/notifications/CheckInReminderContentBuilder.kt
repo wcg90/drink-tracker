@@ -43,7 +43,12 @@ object CheckInReminderContentBuilder {
                         "Keep your ${currentDryStreak}-day dry streak going."
                     }
                     weekSummary != null && weekSummary.plannedDryDays > 0 -> {
-                        "Log today to hit ${weekSummary.actualDryDays + 1}/${weekSummary.plannedDryDays} planned dry days this week."
+                        val projectedDryDays = weekSummary.actualDryDays + 1
+                        if (projectedDryDays <= weekSummary.plannedDryDays) {
+                            "Log today to hit $projectedDryDays/${weekSummary.plannedDryDays} planned dry days this week."
+                        } else {
+                            "Already hit ${weekSummary.actualDryDays}/${weekSummary.plannedDryDays} planned dry days — ready to log another?"
+                        }
                     }
                     else -> {
                         "Ready to mark today as a Dry Day?"
@@ -78,7 +83,11 @@ object CheckInReminderContentBuilder {
                         "You're on a ${currentDryStreak}-day dry streak. Log today to keep it rolling."
                     }
                     weekSummary != null && weekSummary.plannedDaysCount > 0 -> {
-                        "${weekSummary.totalActualDrinks}/${weekSummary.totalPlannedDrinks} drinks logged so far this week."
+                        if (weekSummary.totalPlannedDrinks > 0) {
+                            "${weekSummary.totalActualDrinks}/${weekSummary.totalPlannedDrinks} drinks logged so far this week."
+                        } else {
+                            "${weekSummary.actualDryDays}/${weekSummary.plannedDryDays} planned dry days logged so far this week."
+                        }
                     }
                     else -> {
                         "Take a moment to log today's drinks or mark a dry day."

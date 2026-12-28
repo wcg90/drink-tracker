@@ -18,6 +18,9 @@ class LogDryDayAction : ActionCallback {
         val app = context.applicationContext as? DrinkTrackerApplication ?: return
         val cutoffHour = app.container.userPreferencesRepository.preferencesFlow.first().dayCutoffHour
         val today = LogicalClock.logicalDate(LocalDateTime.now(), cutoffHour)
-        app.container.dailyRecordRepository.setActualDrinks(today, 0)
+        val marked = app.container.dailyRecordRepository.markDryDayIfUnlogged(today)
+        if (!marked) {
+            runCatching { DrinkCountWidgetUpdater.refreshAll(context) }
+        }
     }
 }

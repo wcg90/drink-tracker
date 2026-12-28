@@ -179,4 +179,45 @@ class DailyRecordRepositoryTest {
         assertEquals(2, saved?.plannedDrinks)
         assertEquals(1, saved?.actualDrinks)
     }
+
+    @Test
+    fun `markDryDayIfUnlogged writes zero only when actualDrinks is null and preserves plannedDrinks`() = runBlocking {
+        val dao = FakeDailyRecordDao()
+        val actualCallbacks = mutableListOf<Triple<LocalDate, Int?, Int?>>()
+        val repo = DailyRecordRepository(
+            dao = dao,
+            transactionRunner = passthroughTransactions,
+            onActualDrinksChanged = { date, prev, next, _ ->
+                actualCallbacks.add(Triple(date, prev, next))
+            },
+        )
+        val emptyDate = LocalDate.of(2026, 12, 6)
+        val plannedDate = LocalDate.of(2026, 12, 7)
+        val drinkingDate = LocalDate.of(2026, 12, 8)
+
+        // No existing row -> marks dry day and fires callback
+        assertTrue(repo.markDryDayIfUnlogged(emptyDate))
+        assertEquals(0, repo.getByDate(emptyDate)?.actualDrinks)
+        assertNull(repo.getByDate(emptyDate)?.plannedDrinks)
+        assertEquals(listOf(Triple(emptyDate, null, 0)), actualCallbacks)
+
+        // Existing dry day -> no-op, returns false, no extra callback
+        assertFalse(repo.markDryDayIfUnlogged(emptyDate))
+        assertEquals(0, repo.getByDate(emptyDate)?.actualDrinks)
+        assertEquals(1, actualCallbacks.size)
+
+        // Planned-only row -> sets actualDrinks = 0 and preserves plannedDrinks
+        repo.setPlannedDrinks(plannedDate, 2)
+        assertTrue(repo.markDryDayIfUnlogged(plannedDate))
+        assertEquals(2, repo.getByDate(plannedDate)?.plannedDrinks)
+        assertEquals(0, repo.getByDate(plannedDate)?.actualDrinks)
+        assertEquals(Triple(plannedDate, null, 0), actualCallbacks.last())
+
+        // Existing drinking entry -> refuses to overwrite, returns false, no callback
+        repo.setActualDrinks(drinkingDate, 3)
+        val callbacksBefore = actualCallbacks.size
+        assertFalse(repo.markDryDayIfUnlogged(drinkingDate))
+        assertEquals(3, repo.getByDate(drinkingDate)?.actualDrinks)
+        assertEquals(callbacksBefore, actualCallbacks.size)
+    }
 }
