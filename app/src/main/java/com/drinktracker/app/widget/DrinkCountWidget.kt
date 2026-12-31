@@ -192,7 +192,7 @@ class DrinkCountWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun DrinkTrackerGlanceTheme(content: @Composable () -> Unit) {
+internal fun DrinkTrackerGlanceTheme(content: @Composable () -> Unit) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         GlanceTheme(content = content)
     } else {
@@ -207,7 +207,7 @@ private fun DrinkTrackerGlanceTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun CompactDrinkCountWidgetContent(actualDrinks: Int?) {
+internal fun CompactDrinkCountWidgetContent(actualDrinks: Int?) {
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -244,7 +244,7 @@ private fun CompactDrinkCountWidgetContent(actualDrinks: Int?) {
 }
 
 @Composable
-private fun ExpandedDrinkCountWidgetContent(
+internal fun ExpandedDrinkCountWidgetContent(
     actualDrinks: Int?,
     plannedDrinks: Int?,
 ) {
@@ -296,7 +296,7 @@ private fun ExpandedDrinkCountWidgetContent(
 }
 
 @Composable
-private fun WideDrinkCountWidgetContent(
+internal fun WideDrinkCountWidgetContent(
     actualDrinks: Int?,
     plannedDrinks: Int?,
     weekActual: Int,
@@ -391,7 +391,7 @@ private fun WideDrinkCountWidgetContent(
 }
 
 @Composable
-private fun DashboardDrinkCountWidgetContent(
+internal fun DashboardDrinkCountWidgetContent(
     actualDrinks: Int?,
     plannedDrinks: Int?,
     weekActual: Int,

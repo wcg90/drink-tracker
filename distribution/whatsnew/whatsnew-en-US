@@ -1,3 +1,1 @@
-- Prevents quick "Log Dry Day" actions from widgets and notifications from overwriting days that already have drinks logged.
-- Preserves the reminder's intended date when tapping check-in notification actions after midnight or the daily cutoff.
-- Refines weekly check-in reminder text when dry-day goals are already met or no drinks are planned.
+- Refactors History Recovery internals and adds automated Drink Count widget tests.
