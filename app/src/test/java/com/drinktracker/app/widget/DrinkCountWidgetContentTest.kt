@@ -42,9 +42,31 @@ class DrinkCountWidgetContentTest {
                 ExpandedDrinkCountWidgetContent(actualDrinks = 2, plannedDrinks = 1)
             }
         }
+        onNode(hasText("Drinks")).assertExists()
         onNode(hasText("Over plan")).assertExists()
         onNode(hasRunCallbackClickAction<LogDryDayAction>()).assertDoesNotExist()
         onNode(hasRunCallbackClickAction<DecrementTodayDrinkAction>()).assertExists()
+    }
+
+    @Test
+    fun expanded_loggedDryDayRendersDryLabelAndStreakOrWeeklyContext() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(160.dp, 60.dp))
+        provideComposable {
+            DrinkTrackerGlanceTheme {
+                ExpandedDrinkCountWidgetContent(
+                    actualDrinks = 0,
+                    plannedDrinks = 0,
+                    weekActual = 2,
+                    weekPlanned = 4,
+                    weekPlannedDaysCount = 5,
+                    dryStreak = 3,
+                )
+            }
+        }
+        onNode(hasText("Drinks")).assertExists()
+        onNode(hasText("Dry")).assertExists()
+        onNode(hasText("3d streak")).assertExists()
+        onNode(hasText("0 / 0")).assertDoesNotExist()
     }
 
     @Test

@@ -73,6 +73,65 @@ class DrinkCountWidgetStateTest {
     }
 
     @Test
+    fun `dry day headline and subtitle format cleanly`() {
+        assertTrue(DrinkCountWidgetState.isLoggedDryDay(actualDrinks = 0, plannedDrinks = 0))
+        assertTrue(DrinkCountWidgetState.isLoggedDryDay(actualDrinks = 0, plannedDrinks = null))
+        assertFalse(DrinkCountWidgetState.isLoggedDryDay(actualDrinks = 0, plannedDrinks = 2))
+        assertFalse(DrinkCountWidgetState.isLoggedDryDay(actualDrinks = null, plannedDrinks = 0))
+        assertFalse(DrinkCountWidgetState.isLoggedDryDay(actualDrinks = 1, plannedDrinks = 0))
+
+        assertEquals("Dry", DrinkCountWidgetState.formatExpandedHeadline(actualDrinks = 0, plannedDrinks = 0))
+        assertEquals("Dry", DrinkCountWidgetState.formatExpandedHeadline(actualDrinks = 0, plannedDrinks = null))
+        assertEquals("0 / 2", DrinkCountWidgetState.formatExpandedHeadline(actualDrinks = 0, plannedDrinks = 2))
+        assertEquals("2 / 1", DrinkCountWidgetState.formatExpandedHeadline(actualDrinks = 2, plannedDrinks = 1))
+
+        assertEquals(
+            "Over plan",
+            DrinkCountWidgetState.formatExpandedSubtitle(
+                actualDrinks = 2,
+                plannedDrinks = 1,
+                weekActual = 3,
+                weekPlanned = 4,
+                weekPlannedDaysCount = 5,
+                dryStreak = 0,
+            ),
+        )
+        assertEquals(
+            "3d streak",
+            DrinkCountWidgetState.formatExpandedSubtitle(
+                actualDrinks = 0,
+                plannedDrinks = 0,
+                weekActual = 1,
+                weekPlanned = 4,
+                weekPlannedDaysCount = 5,
+                dryStreak = 3,
+            ),
+        )
+        assertEquals(
+            "1 / 4 wk",
+            DrinkCountWidgetState.formatExpandedSubtitle(
+                actualDrinks = 0,
+                plannedDrinks = 0,
+                weekActual = 1,
+                weekPlanned = 4,
+                weekPlannedDaysCount = 5,
+                dryStreak = 1,
+            ),
+        )
+        assertEquals(
+            "Today",
+            DrinkCountWidgetState.formatExpandedSubtitle(
+                actualDrinks = 0,
+                plannedDrinks = 0,
+                weekActual = 0,
+                weekPlanned = 0,
+                weekPlannedDaysCount = 0,
+                dryStreak = 0,
+            ),
+        )
+    }
+
+    @Test
     fun `calculateDelayUntilNextMidnightMillis targets 5 seconds after next midnight`() {
         val zone = ZoneId.of("America/New_York")
         val midday = ZonedDateTime.of(2026, 12, 6, 12, 0, 0, 0, zone)

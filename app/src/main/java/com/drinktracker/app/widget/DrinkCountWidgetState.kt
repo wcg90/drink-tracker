@@ -76,6 +76,34 @@ object DrinkCountWidgetState {
         return if (plannedDrinks != null) "$actualText / $plannedDrinks" else actualText
     }
 
+    fun isLoggedDryDay(actualDrinks: Int?, plannedDrinks: Int?): Boolean {
+        return actualDrinks == 0 && (plannedDrinks == null || plannedDrinks == 0)
+    }
+
+    fun formatExpandedHeadline(actualDrinks: Int?, plannedDrinks: Int?): String {
+        return if (isLoggedDryDay(actualDrinks, plannedDrinks)) {
+            "Dry"
+        } else {
+            formatExpandedCount(actualDrinks, plannedDrinks)
+        }
+    }
+
+    fun formatExpandedSubtitle(
+        actualDrinks: Int?,
+        plannedDrinks: Int?,
+        weekActual: Int,
+        weekPlanned: Int,
+        weekPlannedDaysCount: Int,
+        dryStreak: Int,
+    ): String {
+        return when {
+            isOverPlan(actualDrinks, plannedDrinks) -> "Over plan"
+            isLoggedDryDay(actualDrinks, plannedDrinks) && dryStreak >= 2 -> "${dryStreak}d streak"
+            weekPlannedDaysCount > 0 -> "$weekActual / $weekPlanned wk"
+            else -> "Today"
+        }
+    }
+
     fun formatWeeklyDrinksText(
         weekActual: Int,
         weekPlanned: Int,

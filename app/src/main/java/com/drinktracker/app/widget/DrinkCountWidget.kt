@@ -180,6 +180,10 @@ class DrinkCountWidget : GlanceAppWidget() {
                         ExpandedDrinkCountWidgetContent(
                             actualDrinks = displayCount,
                             plannedDrinks = plannedCount,
+                            weekActual = weekActual,
+                            weekPlanned = weekPlanned,
+                            weekPlannedDaysCount = weekPlannedDaysCount,
+                            dryStreak = currentDryStreak,
                         )
                     }
                     else -> {
@@ -212,7 +216,7 @@ internal fun CompactDrinkCountWidgetContent(actualDrinks: Int?) {
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(20.dp)
-            .background(GlanceTheme.colors.primaryContainer)
+            .background(GlanceTheme.colors.widgetBackground)
             .clickable(actionRunCallback<IncrementTodayDrinkAction>())
             .padding(4.dp),
         contentAlignment = Alignment.Center,
@@ -225,7 +229,7 @@ internal fun CompactDrinkCountWidgetContent(actualDrinks: Int?) {
                 text = DrinkCountWidgetState.formatDisplayCount(actualDrinks),
                 maxLines = 1,
                 style = TextStyle(
-                    color = GlanceTheme.colors.onPrimaryContainer,
+                    color = GlanceTheme.colors.onSurface,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -234,7 +238,7 @@ internal fun CompactDrinkCountWidgetContent(actualDrinks: Int?) {
                 text = "+1",
                 maxLines = 1,
                 style = TextStyle(
-                    color = GlanceTheme.colors.onPrimaryContainer,
+                    color = GlanceTheme.colors.onSurfaceVariant,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 ),
@@ -247,10 +251,15 @@ internal fun CompactDrinkCountWidgetContent(actualDrinks: Int?) {
 internal fun ExpandedDrinkCountWidgetContent(
     actualDrinks: Int?,
     plannedDrinks: Int?,
+    weekActual: Int = 0,
+    weekPlanned: Int = 0,
+    weekPlannedDaysCount: Int = 0,
+    dryStreak: Int = 0,
 ) {
     val isOverPlan = DrinkCountWidgetState.isOverPlan(actualDrinks, plannedDrinks)
-    val containerColor = if (isOverPlan) GlanceTheme.colors.errorContainer else GlanceTheme.colors.primaryContainer
-    val contentColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onPrimaryContainer
+    val containerColor = if (isOverPlan) GlanceTheme.colors.errorContainer else GlanceTheme.colors.widgetBackground
+    val contentColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurface
+    val secondaryColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurfaceVariant
 
     Row(
         modifier = GlanceModifier
@@ -272,7 +281,16 @@ internal fun ExpandedDrinkCountWidgetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = DrinkCountWidgetState.formatExpandedCount(actualDrinks, plannedDrinks),
+                text = "Drinks",
+                maxLines = 1,
+                style = TextStyle(
+                    color = secondaryColor,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+            )
+            Text(
+                text = DrinkCountWidgetState.formatExpandedHeadline(actualDrinks, plannedDrinks),
                 maxLines = 1,
                 style = TextStyle(
                     color = contentColor,
@@ -281,11 +299,18 @@ internal fun ExpandedDrinkCountWidgetContent(
                 ),
             )
             Text(
-                text = if (isOverPlan) "Over plan" else "Today",
+                text = DrinkCountWidgetState.formatExpandedSubtitle(
+                    actualDrinks = actualDrinks,
+                    plannedDrinks = plannedDrinks,
+                    weekActual = weekActual,
+                    weekPlanned = weekPlanned,
+                    weekPlannedDaysCount = weekPlannedDaysCount,
+                    dryStreak = dryStreak,
+                ),
                 maxLines = 1,
                 style = TextStyle(
-                    color = contentColor,
-                    fontSize = 11.sp,
+                    color = secondaryColor,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                 ),
             )
@@ -308,8 +333,9 @@ internal fun WideDrinkCountWidgetContent(
 ) {
     val isOverPlan = DrinkCountWidgetState.isOverPlan(actualDrinks, plannedDrinks)
     val isWeekOver = weekPlannedDaysCount > 0 && weekActual > weekPlanned
-    val containerColor = if (isOverPlan) GlanceTheme.colors.errorContainer else GlanceTheme.colors.primaryContainer
-    val contentColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onPrimaryContainer
+    val containerColor = if (isOverPlan) GlanceTheme.colors.errorContainer else GlanceTheme.colors.widgetBackground
+    val contentColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurface
+    val secondaryColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurfaceVariant
 
     Row(
         modifier = GlanceModifier
@@ -331,7 +357,7 @@ internal fun WideDrinkCountWidgetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = DrinkCountWidgetState.formatExpandedCount(actualDrinks, plannedDrinks),
+                text = DrinkCountWidgetState.formatExpandedHeadline(actualDrinks, plannedDrinks),
                 maxLines = 1,
                 style = TextStyle(
                     color = contentColor,
@@ -343,7 +369,7 @@ internal fun WideDrinkCountWidgetContent(
                 text = if (isOverPlan) "Over" else "Today",
                 maxLines = 1,
                 style = TextStyle(
-                    color = contentColor,
+                    color = secondaryColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 ),
@@ -382,7 +408,7 @@ internal fun WideDrinkCountWidgetContent(
                 ),
                 maxLines = 1,
                 style = TextStyle(
-                    color = contentColor,
+                    color = secondaryColor,
                     fontSize = 11.sp,
                 ),
             )
@@ -407,8 +433,9 @@ internal fun DashboardDrinkCountWidgetContent(
 ) {
     val isOverPlan = DrinkCountWidgetState.isOverPlan(actualDrinks, plannedDrinks)
     val isWeekOver = weekPlannedDaysCount > 0 && weekActual > weekPlanned
-    val containerColor = if (isOverPlan) GlanceTheme.colors.errorContainer else GlanceTheme.colors.primaryContainer
-    val contentColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onPrimaryContainer
+    val containerColor = if (isOverPlan) GlanceTheme.colors.errorContainer else GlanceTheme.colors.widgetBackground
+    val contentColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurface
+    val secondaryColor = if (isOverPlan) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurfaceVariant
     val progressColor = if (isWeekOver) GlanceTheme.colors.error else GlanceTheme.colors.primary
 
     Column(
@@ -434,7 +461,7 @@ internal fun DashboardDrinkCountWidgetContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = DrinkCountWidgetState.formatExpandedCount(actualDrinks, plannedDrinks),
+                    text = DrinkCountWidgetState.formatExpandedHeadline(actualDrinks, plannedDrinks),
                     maxLines = 1,
                     style = TextStyle(
                         color = contentColor,
@@ -446,7 +473,7 @@ internal fun DashboardDrinkCountWidgetContent(
                     text = if (isOverPlan) "Over plan today" else "Today",
                     maxLines = 1,
                     style = TextStyle(
-                        color = contentColor,
+                        color = secondaryColor,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                     ),
@@ -486,7 +513,7 @@ internal fun DashboardDrinkCountWidgetContent(
                     ),
                     maxLines = 1,
                     style = TextStyle(
-                        color = contentColor,
+                        color = secondaryColor,
                         fontSize = 11.sp,
                     ),
                 )

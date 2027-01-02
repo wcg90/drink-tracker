@@ -1,1 +1,4 @@
-- Refactors History Recovery internals and adds automated Drink Count widget tests.
+Widget polish:
+- Updated widget background to match the neutral light/dark surface used across your other widgets (error tint still highlights over-plan days).
+- Added a compact "Drinks" label on the 2x1 widget.
+- Logged dry days (0/0 or 0 with no limit) now display as "Dry" with your streak or weekly count instead of "0 / 0 Today".
